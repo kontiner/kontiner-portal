@@ -1,0 +1,28 @@
+const two = (n: number) => String(n).padStart(2, '0');
+
+/** A UTC offset such as UTC+7 or UTC-3:30. minutes is east of UTC. */
+export function formatOffset(minutes: number): string {
+	const abs = Math.abs(minutes);
+	const rest = abs % 60;
+	return `UTC${minutes < 0 ? '-' : '+'}${Math.floor(abs / 60)}${rest ? ':' + two(rest) : ''}`;
+}
+
+/** The date and time in the viewer's time zone: 2026-12-25 14:03:27 (UTC+7). */
+export function formatDateTime(value: string): string {
+	const d = new Date(value);
+	if (Number.isNaN(d.getTime())) return 'unknown';
+	const date = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+	const time = `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+	return `${date} ${time} (${formatOffset(-d.getTimezoneOffset())})`;
+}
+
+/** How long before now: "just now", "5 min ago", "3 h ago", "12 days ago". */
+export function formatAgo(value: string, now: number): string {
+	const seconds = (now - new Date(value).getTime()) / 1000;
+	if (Number.isNaN(seconds)) return 'unknown';
+	if (seconds < 60) return 'just now'; // also a clock slightly behind the server's
+	if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+	if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
+	const days = Math.floor(seconds / 86400);
+	return days === 1 ? '1 day ago' : `${days} days ago`;
+}
