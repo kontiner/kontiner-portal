@@ -14,20 +14,15 @@ import (
 
 type deletingCluster struct {
 	*changingCluster
-	gone  bool
-	looks int
-	// change runs before the second look at the Box, after the password.
+	gone bool
+	old  bool // from before the condition
+	// change runs as DeleteBox arrives.
 	change func(*deletingCluster)
 }
 
 func (c *deletingCluster) GetBox(ctx context.Context, name string) (*sdk.Box, error) {
 	var gone bool
-	c.set(func() {
-		if c.looks++; c.looks == 2 && c.change != nil {
-			c.change(c)
-		}
-		gone = c.gone
-	})
+	c.set(func() { gone = c.gone })
 	if gone {
 		return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 	}
@@ -37,7 +32,22 @@ func (c *deletingCluster) GetBox(ctx context.Context, name string) (*sdk.Box, er
 func (c *deletingCluster) DeleteBox(_ context.Context, box string, o sdk.ActionOptions) (res *sdk.Result, err error) {
 	c.set(func() {
 		c.calls = append(c.calls, fmt.Sprintf("%s %d", box, o.IfRevision))
-		if err = c.scaleErr; err == nil {
+		if c.change != nil {
+			c.change(c)
+		}
+		switch err = c.scaleErr; {
+		case err != nil:
+		case o.IfRevision == 0:
+			err = errors.New("a delete without the condition")
+		case c.old:
+			err = fmt.Errorf("%w: upgrade it", sdk.ErrIncompatible)
+		case o.IfRevision < 0:
+			err = &sdk.APIError{Status: 400, Code: "invalid", Message: "ifRevision must be a Box revision number"}
+		case c.gone:
+			err = &sdk.APIError{Status: 404, Code: "not_found"}
+		case o.IfRevision != c.revision:
+			err = &sdk.APIError{Status: 412, Code: "conflict", Message: "stale revision"}
+		default:
 			c.gone = true
 			res = &sdk.Result{OperationID: "op-d", Box: box, Phase: sdk.PhaseRunning}
 			c.operations["op-d"] = res
@@ -81,7 +91,7 @@ func TestDeleteBox(t *testing.T) {
 		if got := strings.TrimSpace(p.want(c, "POST", deleteShop, deletion("shop", 4), 202)); got != `{"operation":"op-d"}` {
 			t.Error(got)
 		}
-		if want := []string{"shop 0"}; !slices.Equal(cluster.calls, want) {
+		if want := []string{"shop 4"}; !slices.Equal(cluster.calls, want) {
 			t.Errorf("the master got %q", cluster.calls)
 		}
 		// The Box is gone, and its operation can still be followed.
@@ -143,9 +153,10 @@ func TestDeleteBoxErrors(t *testing.T) {
 		code, end string
 		calls     int
 	}{
-		// While the password is checked.
-		{func(c *deletingCluster) { c.revision++ }, nil, 409, "box_changed", "refused: revision 4: the Box had changed", 0},
-		{func(c *deletingCluster) { c.gone = true }, nil, 404, "no_box", "refused: revision 4: no such Box", 0},
+		// After the portal looked at it.
+		{func(c *deletingCluster) { c.revision++ }, nil, 409, "box_changed", "refused: revision 4: the Box had changed", 1},
+		{func(c *deletingCluster) { c.gone = true }, nil, 404, "no_box", "refused: revision 4: no such Box", 1},
+		{func(c *deletingCluster) { c.old = true }, nil, 502, "cluster_too_old", "refused: revision 4: Kontiner is too old", 1},
 		{nil, &sdk.APIError{Status: 404, Code: "not_found"}, 404, "no_box", "refused: revision 4: no such Box", 1},
 		{nil, &sdk.APIError{Status: 409, Code: "conflict", Message: "busy"}, 409, "box_busy", "refused: revision 4: another change was in progress", 1},
 		{nil, &sdk.TransportError{Err: errors.New("dial " + hidden)}, 502, "result_unknown", "unknown: revision 4: the master did not answer", 1},
@@ -162,5 +173,27 @@ func TestDeleteBoxErrors(t *testing.T) {
 			t.Errorf("%v: the master got %q", x.err, cluster.calls)
 		}
 		wantLog(t, deleteLog(t, p), "admin shop "+x.end)
+	}
+}
+
+func TestDeleteCheck(t *testing.T) {
+	t.Parallel()
+	cluster := &deletingCluster{changingCluster: newChanging()}
+	p := newPortal(t, cluster)
+	p.want(p.signIn("operator"), "GET", deleteShop, "", 403)
+	c := p.signIn("admin")
+	for _, old := range []bool{false, true} {
+		cluster.set(func() { cluster.old = old })
+		if got := strings.TrimSpace(p.want(c, "GET", deleteShop, "", 200)); got != fmt.Sprintf(`{"supported":%v}`, !old) {
+			t.Errorf("old %v: %s", old, got)
+		}
+	}
+	p.want(c, "GET", "/api/boxes/ghost/delete", "", 404)
+	cluster.set(func() { cluster.scaleErr = &sdk.TransportError{Err: errors.New("dial " + hidden)} })
+	if got := p.want(c, "GET", deleteShop, "", 502); strings.Contains(got, hidden) {
+		t.Error(got)
+	}
+	if cluster.gone || len(deleteLog(t, p)) != 0 {
+		t.Errorf("gone %v, log %q", cluster.gone, deleteLog(t, p))
 	}
 }
