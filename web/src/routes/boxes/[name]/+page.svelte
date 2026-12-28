@@ -9,6 +9,7 @@
 	import UsageCell from '#lib/UsageCell.svelte';
 	import { getBox, getSecrets } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
+	import { mayChange, session } from '#lib/session.svelte.ts';
 	import { boxStatus, lastRunStatus, volumeStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
@@ -36,7 +37,10 @@
 <a href="/" class="text-sm text-stone-500 hover:underline dark:text-stone-400">Boxes</a>
 <div class="mt-1 mb-4 flex flex-wrap items-center gap-3">
 	<h1 class="text-xl font-semibold break-all">{name}</h1>
-	<Button.Root onclick={() => box.load()} class={[button, 'ml-auto']}>Refresh</Button.Root>
+	<div class="ml-auto flex flex-wrap gap-3">
+		{#if mayChange(session.user, name)}<Button.Root href="/apply?box={name}" class={button}>Apply manifest</Button.Root>{/if}
+		<Button.Root onclick={() => box.load()} class={button}>Refresh</Button.Root>
+	</div>
 </div>
 
 <BoxTabs box={name} />

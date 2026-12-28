@@ -212,10 +212,13 @@ func (s *server) change(w http.ResponseWriter, r *http.Request, u auth.User, b *
 	res, err := do(context.WithoutCancel(r.Context()))
 	var down *sdk.TransportError
 	var api *sdk.APIError
+	var refused *refusedManifest
 	switch {
 	case err == nil && res.OperationID == "": // only for a deleted instance
 		record("accepted: " + change + ": a change in progress replaces it")
 		writeJSON(w, http.StatusAccepted, Started{})
+	case errors.As(err, &refused):
+		refuse(http.StatusBadRequest, "invalid", refused.message, "not valid")
 	case errors.Is(err, errPlugin):
 		refuse(http.StatusForbidden, "plugin_managed", "A plugin manages this workload, so it cannot be changed here.", "managed by a plugin")
 	case errors.Is(err, errNoInstance):

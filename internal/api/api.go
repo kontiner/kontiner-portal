@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -35,6 +36,8 @@ type Cluster interface {
 	ListVolumes(ctx context.Context) ([]sdk.Volume, error)
 	ListSecrets(ctx context.Context, box string) ([]sdk.SecretMetadata, error)
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
+	Apply(ctx context.Context, manifest []byte, o sdk.ApplyOptions) (*sdk.Result, error)
+	PreviewApply(ctx context.Context, manifest []byte) (*sdk.ApplyPreview, error)
 	Scale(ctx context.Context, box, workload string, replicas int, o sdk.PatchOptions) (*sdk.Result, error)
 	SetImage(ctx context.Context, box, workload, image string, o sdk.PatchOptions) (*sdk.Result, error)
 	PatchWorkload(ctx context.Context, box, workload string, patch any, o sdk.PatchOptions) (*sdk.Result, error)
@@ -54,7 +57,8 @@ type Config struct {
 
 type server struct {
 	Config
-	checks checks
+	checks     checks
+	previewKey []byte
 }
 
 // access is who may call a route.
@@ -84,6 +88,8 @@ func (s *server) routes() []route {
 		{"GET /api/session", signedIn, s.session},
 		{"DELETE /api/session", signedIn, s.signOut},
 		{"POST /api/password", signedIn, s.changePassword},
+		{"POST /api/manifest/preview", operators, s.previewManifest},
+		{"POST /api/manifest", operators, s.applyManifest},
 		{"GET /api/boxes", viewers, s.listBoxes},
 		{"GET /api/boxes/{box}", viewers, s.getBox},
 		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
@@ -121,7 +127,8 @@ func (s *server) routes() []route {
 
 // New returns the portal's handler.
 func New(cfg Config) http.Handler {
-	s := &server{Config: cfg}
+	s := &server{Config: cfg, previewKey: make([]byte, 32)}
+	_, _ = rand.Read(s.previewKey) // it never fails
 	mux := http.NewServeMux()
 	for _, r := range s.routes() {
 		mux.HandleFunc(r.pattern, s.guard(r))

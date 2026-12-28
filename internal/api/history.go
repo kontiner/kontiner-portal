@@ -212,8 +212,14 @@ func (s *server) revisions(w http.ResponseWriter, r *http.Request, box string, o
 func revision(v sdk.Revision) Revision {
 	x := Revision{Revision: v.Revision, CreatedAt: v.CreatedAt, Current: v.Current, LastSucceeded: v.LastSucceeded,
 		Caller: v.Caller, Action: v.Action, RolledBackTo: v.RolledBackTo, Phase: v.Phase, Reason: v.Reason,
-		Changes: make([]Change, 0, len(v.Changes))}
-	for _, c := range v.Changes {
+		Changes: changesOf(v.Changes)}
+	return x
+}
+
+// changesOf keeps only the values of shownFields.
+func changesOf(changes []sdk.RevisionChange) []Change {
+	out := make([]Change, 0, len(changes))
+	for _, c := range changes {
 		y := Change{Kind: c.Kind, Name: c.Name, Change: c.Change, Fields: make([]Field, 0, len(c.Fields))}
 		for _, f := range c.Fields {
 			z := Field{Name: f.Name}
@@ -222,7 +228,7 @@ func revision(v sdk.Revision) Revision {
 			}
 			y.Fields = append(y.Fields, z)
 		}
-		x.Changes = append(x.Changes, y)
+		out = append(out, y)
 	}
-	return x
+	return out
 }

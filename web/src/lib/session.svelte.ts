@@ -10,6 +10,9 @@ export const seesNodes = (u: api.User) => u.boxes === null;
 export const mayChange = (u: api.User | null | undefined, box: string) =>
 	!box.startsWith('plugin-') && (u?.role === 'admin' || (u?.role === 'operator' && box !== 'portal'));
 
+/** Whether the user may change any Box, or make one. */
+export const mayApply = (u: api.User | null | undefined) => u?.role === 'admin' || u?.role === 'operator';
+
 /** Values of environment variables; the server decides. */
 export const mayReveal = (u: api.User | null | undefined, box: string) => u?.role === 'admin' || (u?.role === 'operator' && box !== 'portal');
 
