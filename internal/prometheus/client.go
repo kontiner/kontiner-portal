@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	timeout   = 8 * time.Second
+	timeout   = 15 * time.Second
 	maxAnswer = 4 << 20
 )
 
@@ -43,11 +43,41 @@ func New(address string) (*Client, error) {
 	}}, nil
 }
 
+// Resolution is the shortest time between two values. The master is scraped
+// more often.
+const Resolution = 30 * time.Second
+
+// steps are those that a time axis reads well with.
+var steps = []time.Duration{Resolution, time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute, 30 * time.Minute,
+	time.Hour, 2 * time.Hour, 6 * time.Hour, 24 * time.Hour}
+
+// maxValues is about as many as a chart can show.
+const maxValues = 180
+
 // Range is a span of time with a value every Step, Start and End included.
 type Range struct {
 	Start, End time.Time
 	Step       time.Duration
 }
+
+// Between returns the Range from about start to end, with a Step that suits
+// it.
+func Between(start, end time.Time) Range {
+	end = end.UTC().Truncate(Resolution) // so that the values stay in place between two calls
+	span := end.Sub(start)
+	step := steps[len(steps)-1]
+	for _, s := range steps {
+		if span <= maxValues*s {
+			step = s
+			break
+		}
+	}
+	return Range{Start: end.Add(-max(span, 0).Truncate(step)), End: end, Step: step}
+}
+
+// Averaged reports whether each value is the average of the Step before it,
+// and not the use at one moment.
+func (r Range) Averaged() bool { return r.Step > Resolution }
 
 func (r Range) points() int { return int(r.End.Sub(r.Start)/r.Step) + 1 }
 
@@ -63,7 +93,7 @@ type Series struct {
 // Box returns the CPU use in cores and the memory use in bytes of a Box's
 // workloads, without its CronJob runs.
 func (p *Client) Box(ctx context.Context, box string, r Range) (cpu, memory Series, err error) {
-	form := url.Values{"query": {boxQuery(box)}, "start": {unix(r.Start)}, "end": {unix(r.End)},
+	form := url.Values{"query": {boxQuery(box, r)}, "start": {unix(r.Start)}, "end": {unix(r.End)},
 		"step": {strconv.FormatFloat(r.Step.Seconds(), 'f', -1, 64)}, "timeout": {timeout.String()}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.query, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -135,7 +165,15 @@ func (s *sample) UnmarshalJSON(b []byte) error {
 // boxQuery asks for four series at once, told apart by the label what: the
 // use of the CPU and of the memory, and how many running instances are
 // missing from each.
-func boxQuery(box string) string {
+func boxQuery(box string, r Range) string {
+	over := func(function, query string) string {
+		if !r.Averaged() {
+			return query
+		}
+		// One moment would hide what happened between two values.
+		every := max(Resolution, r.Step/60)
+		return fmt.Sprintf("%s((%s)[%ds:%ds])", function, query, int(r.Step.Seconds()), int(every.Seconds()))
+	}
 	// Only what the master itself reports: an application that Prometheus
 	// scrapes too can give its own metrics any name and Box.
 	job := `job="kontiner"`
@@ -153,8 +191,8 @@ func boxQuery(box string) string {
 		// Nothing runs: 0, if the master was there to say so.
 		none := `(0 * max(kontiner_box_revision{` + of + `,state="desired"}) unless count(` + running + `))`
 		parts = append(parts,
-			label(`sum(`+known+`) or `+none, m.what),
-			label(`count(`+running+` unless on (instance_id) `+known+`)`, m.what+" missing"))
+			label(over("avg_over_time", `sum(`+known+`) or `+none), m.what),
+			label(over("max_over_time", `count(`+running+` unless on (instance_id) `+known+`)`), m.what+" missing"))
 	}
 	return strings.Join(parts, " or ")
 }

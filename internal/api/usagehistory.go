@@ -3,28 +3,62 @@ package api
 import (
 	"log"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/savana-id/kontiner-portal/internal/auth"
 	"github.com/savana-id/kontiner-portal/internal/prometheus"
 )
 
-const (
-	historyRange = time.Hour
-	historyStep  = 30 * time.Second
-)
+// maxRange is the longest time that one answer covers. Prometheus keeps
+// about as much.
+const maxRange = 15 * 24 * time.Hour
 
-// UsageHistory is the answer of GET /api/boxes/{box}/usage: the last hour of
-// the Box's workloads, without CronJob runs, as in Box.CPU.
+var ranges = map[string]time.Duration{"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour}
+
+// usageRange reads ?range=1h, 6h, 24h, or 7d, up to now, or ?from=TIME&to=TIME.
+// Without any, it is the last hour. problem says what is wrong with it.
+func usageRange(q url.Values, now time.Time) (r prometheus.Range, problem string) {
+	if q.Has("from") || q.Has("to") {
+		from, err := time.Parse(time.RFC3339, q.Get("from"))
+		to, err2 := time.Parse(time.RFC3339, q.Get("to"))
+		switch {
+		case q.Has("range"):
+			return r, "Choose a range or a start and an end, not both."
+		case err != nil || err2 != nil:
+			return r, "The range needs a start and an end."
+		case !from.Before(to):
+			return r, "The start must be before the end."
+		case to.Sub(from) > maxRange:
+			return r, "The range can be at most 15 days."
+		case to.After(now.Add(time.Minute)): // the browser's clock can be ahead
+			return r, "The end must not be in the future."
+		}
+		return prometheus.Between(from, to), ""
+	}
+	span := time.Hour
+	if q.Has("range") {
+		var ok bool
+		if span, ok = ranges[q.Get("range")]; !ok {
+			return r, "The range must be 1h, 6h, 24h, or 7d."
+		}
+	}
+	return prometheus.Between(now.Truncate(prometheus.Resolution).Add(-span), now), ""
+}
+
+// UsageHistory is the answer of GET /api/boxes/{box}/usage, see usageRange. It
+// is of the Box's workloads, without CronJob runs, as in Box.CPU.
 type UsageHistory struct {
 	// On is false when the portal has no Prometheus. The rest is then empty.
 	On bool `json:"on"`
 	// Start is the time of the first value; the others follow every Step
 	// seconds.
-	Start  time.Time   `json:"start,omitzero"`
-	Step   int         `json:"step"`
-	CPU    UsageSeries `json:"cpu"`
-	Memory UsageSeries `json:"memory"`
+	Start time.Time `json:"start,omitzero"`
+	Step  int       `json:"step"`
+	// Averaged says that each value is the average of the Step before it.
+	Averaged bool        `json:"averaged"`
+	CPU      UsageSeries `json:"cpu"`
+	Memory   UsageSeries `json:"memory"`
 }
 
 // UsageSeries is CPU cores or bytes of memory over time.
@@ -40,12 +74,15 @@ func (s *server) usageHistory(w http.ResponseWriter, r *http.Request, u auth.Use
 	if b == nil {
 		return
 	}
+	at, problem := usageRange(r.URL.Query(), time.Now())
+	if problem != "" {
+		writeError(w, http.StatusBadRequest, "invalid", problem)
+		return
+	}
 	if s.History == nil {
 		writeJSON(w, http.StatusOK, UsageHistory{CPU: usageSeries(prometheus.Series{}), Memory: usageSeries(prometheus.Series{})})
 		return
 	}
-	end := time.Now().UTC().Truncate(historyStep) // so that the points stay in place between two calls
-	at := prometheus.Range{Start: end.Add(-historyRange), End: end, Step: historyStep}
 	cpu, memory, err := s.History.Box(r.Context(), b.Name, at)
 	if err != nil {
 		if r.Context().Err() == nil {
@@ -54,7 +91,7 @@ func (s *server) usageHistory(w http.ResponseWriter, r *http.Request, u auth.Use
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, UsageHistory{On: true, Start: at.Start, Step: int(historyStep / time.Second), CPU: usageSeries(cpu), Memory: usageSeries(memory)})
+	writeJSON(w, http.StatusOK, UsageHistory{On: true, Start: at.Start, Step: int(at.Step / time.Second), Averaged: at.Averaged(), CPU: usageSeries(cpu), Memory: usageSeries(memory)})
 }
 
 func usageSeries(s prometheus.Series) UsageSeries {

@@ -84,12 +84,12 @@ func TestBadAnswers(t *testing.T) {
 
 func TestQueryKeepsToTheBox(t *testing.T) {
 	t.Parallel()
-	if q := boxQuery(`a"} or up{x="`); strings.Count(q, `up{x=`) != strings.Count(q, `box="a\"} or up{x=\""`) {
+	if q := boxQuery(`a"} or up{x="`, hour); strings.Count(q, `up{x=`) != strings.Count(q, `box="a\"} or up{x=\""`) {
 		t.Errorf("the Box is not quoted: %s", q)
 	}
 	// Every selector is of the master's own metrics, and all but the
 	// heartbeats are of the Box.
-	q := boxQuery("shop")
+	q := boxQuery("shop", hour)
 	for _, part := range strings.Split(q, "kontiner_")[1:] {
 		metric, rest, _ := strings.Cut(part, "{")
 		if !strings.HasPrefix(rest, `job="kontiner"`) || (!strings.HasPrefix(rest, `job="kontiner",box="shop"`) && !strings.HasPrefix(metric, "worker_")) {
@@ -111,6 +111,37 @@ func TestAddress(t *testing.T) {
 		}
 		if err != nil && strings.Contains(err.Error(), "hidden") {
 			t.Errorf("the error repeats the password: %v", err)
+		}
+	}
+}
+
+func TestBetween(t *testing.T) {
+	t.Parallel()
+	end := time.Date(2026, 12, 28, 4, 0, 14, 0, time.UTC)
+	const day = 24 * time.Hour
+	for span, want := range map[time.Duration]struct {
+		step   time.Duration
+		values int
+	}{
+		0: {30 * time.Second, 1}, time.Minute: {30 * time.Second, 2}, time.Hour: {30 * time.Second, 120}, 6 * time.Hour: {2 * time.Minute, 180},
+		day: {10 * time.Minute, 144}, 7 * day: {time.Hour, 168}, 15 * day: {2 * time.Hour, 180}, 16 * day: {6 * time.Hour, 64},
+	} {
+		r := Between(end.Add(-span), end)
+		if r.Step != want.step || r.points() != want.values || !r.End.Equal(end.Add(-14*time.Second)) || (span > 0 && r.Start.Before(end.Add(-span))) {
+			t.Errorf("%s: %+v, %d values, want %+v", span, r, r.points(), want)
+		}
+	}
+}
+
+func TestLongRangesAreAveraged(t *testing.T) {
+	t.Parallel()
+	if q := boxQuery("shop", hour); strings.Contains(q, "over_time") {
+		t.Errorf("one hour: %s", q)
+	}
+	for step, window := range map[time.Duration]string{2 * time.Minute: "[120s:30s]", time.Hour: "[3600s:60s]", 2 * time.Hour: "[7200s:120s]"} {
+		q := boxQuery("shop", Range{Step: step})
+		if strings.Count(q, "avg_over_time(") != 2 || strings.Count(q, "max_over_time(") != 2 || strings.Count(q, window) != 4 {
+			t.Errorf("%s: %s", step, q)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -151,7 +152,7 @@ func TestUsageHistoryWithoutData(t *testing.T) {
 	srv.Close()
 	down("stopped")
 	// Prometheus is optional.
-	if body := strings.TrimSpace(newOff(t, p).want(c, "GET", path, "", 200)); body != `{"on":false,"step":0,"cpu":{"values":[],"partial":[]},"memory":{"values":[],"partial":[]}}` {
+	if body := strings.TrimSpace(newOff(t, p).want(c, "GET", path, "", 200)); body != `{"on":false,"step":0,"averaged":false,"cpu":{"values":[],"partial":[]},"memory":{"values":[],"partial":[]}}` {
 		t.Errorf("off: %s", body)
 	}
 }
@@ -163,4 +164,83 @@ func newOff(t *testing.T, p *portal) *portal {
 	q.srv = httptest.NewTLSServer(New(q.cfg))
 	t.Cleanup(q.srv.Close)
 	return &q
+}
+
+func TestUsageRange(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 28, 4, 0, 14, 0, time.UTC)
+	const day = 24 * time.Hour
+	for query, want := range map[string]string{
+		"":          "2026-12-28T03:00:00Z 2026-12-28T04:00:00Z 30s",
+		"range=1h":  "2026-12-28T03:00:00Z 2026-12-28T04:00:00Z 30s",
+		"range=6h":  "2026-12-27T22:00:00Z 2026-12-28T04:00:00Z 2m0s",
+		"range=24h": "2026-12-27T04:00:00Z 2026-12-28T04:00:00Z 10m0s",
+		"range=7d":  "2026-12-21T04:00:00Z 2026-12-28T04:00:00Z 1h0m0s",
+		// Exactly 15 days, up to now and earlier, and in another time zone.
+		"from=2026-12-13T04:00:00Z&to=2026-12-28T04:00:00Z":          "2026-12-13T04:00:00Z 2026-12-28T04:00:00Z 2h0m0s",
+		"from=2026-12-13T11:00:00%2B07:00&to=2026-12-28T04:00:00Z":   "2026-12-13T04:00:00Z 2026-12-28T04:00:00Z 2h0m0s",
+		"from=2026-12-28T03:00:00Z&to=2026-12-28T03:01:00Z":          "2026-12-28T03:00:00Z 2026-12-28T03:01:00Z 30s",
+		"from=2026-12-28T03:00:00Z&to=2026-12-28T04:01:14Z":          "2026-12-28T03:00:00Z 2026-12-28T04:01:00Z 30s",
+		"from=2026-12-13T03:59:59Z&to=2026-12-28T04:00:00Z":          "at most 15 days",
+		"from=0001-01-01T00:00:00Z&to=2026-12-28T04:00:00Z":          "at most 15 days",
+		"from=2026-12-28T04:00:00Z&to=2026-12-28T03:00:00Z":          "before the end",
+		"from=2026-12-28T03:00:00Z&to=2026-12-28T03:00:00Z":          "before the end",
+		"from=2026-12-28T03:00:00Z&to=2026-12-28T04:01:15Z":          "in the future",
+		"from=2026-12-28T03:00:00Z":                                  "a start and an end",
+		"to=2026-12-28T03:00:00Z":                                    "a start and an end",
+		"from=&to=":                                                  "a start and an end",
+		"from=yesterday&to=2026-12-28T03:00:00Z":                     "a start and an end",
+		"range=1h&from=2026-12-28T03:00:00Z&to=2026-12-28T04:00:00Z": "not both",
+		"range=15d": "must be 1h", "range=": "must be 1h", "range=1h%5B1y%5D": "must be 1h",
+	} {
+		q, err := url.ParseQuery(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, problem := usageRange(q, now)
+		if problem != "" {
+			if strings.HasPrefix(want, "2026") || !strings.Contains(problem, want) {
+				t.Errorf("%q: %q, want %q", query, problem, want)
+			}
+			continue
+		}
+		if got := r.Start.Format(time.RFC3339) + " " + r.End.Format(time.RFC3339) + " " + r.Step.String(); got != want || r.End.Sub(r.Start) > 15*day {
+			t.Errorf("%q: %s, want %s", query, got, want)
+		}
+	}
+}
+
+func TestUsageRangeOverHTTP(t *testing.T) {
+	t.Parallel()
+	prom := &fakeProm{status: 200, body: somePoints}
+	srv := httptest.NewServer(prom)
+	defer srv.Close()
+	p := withHistory(t, &detailCluster{}, srv.URL)
+	c := p.signIn("shop-viewer")
+	now := time.Now() // read once: a second more would be over 15 days
+	at := func(ago time.Duration) string { return now.Add(-ago).UTC().Format(time.RFC3339) }
+	const day = 24 * time.Hour
+	good := []string{"range=1h", "range=6h", "range=24h", "range=7d", "from=" + at(15*day) + "&to=" + at(0)}
+	for i, steps := range []int{120, 180, 144, 168, 180} {
+		h := usageOf(t, p.want(c, "GET", "/api/boxes/shop/usage?"+good[i], "", 200))
+		if len(h.CPU.Values) != steps+1 && len(h.CPU.Values) != steps || h.Averaged != (i > 0) || known(h.CPU) != 1 {
+			t.Errorf("%s: %d values, averaged %v", good[i], len(h.CPU.Values), h.Averaged)
+		}
+	}
+	asked := len(prom.asked())
+	// A bad range never reaches Prometheus, and another Box stays hidden
+	// whatever the range.
+	for _, bad := range []string{"from=" + at(15*day+time.Minute) + "&to=" + at(0), "from=" + at(0) + "&to=" + at(time.Hour), "range=1y"} {
+		if body := p.want(c, "GET", "/api/boxes/shop/usage?"+bad, "", 400); !strings.Contains(body, `"invalid"`) {
+			t.Errorf("%s: %s", bad, body)
+		}
+		p.want(c, "GET", "/api/boxes/billing/usage?"+bad, "", 404)
+	}
+	for _, q := range good {
+		p.want(c, "GET", "/api/boxes/billing/usage?"+q, "", 404)
+		p.want(p.browser(), "GET", "/api/boxes/shop/usage?"+q, "", 401)
+	}
+	if n := len(prom.asked()); n != asked {
+		t.Errorf("Prometheus was asked %d times more", n-asked)
+	}
 }
