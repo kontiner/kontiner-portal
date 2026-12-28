@@ -117,6 +117,7 @@ func (s *server) routes() []route {
 		{"DELETE /api/boxes/{box}/workloads/{workload}/instances/{instance}", operators, s.deleteInstance},
 		{"POST /api/boxes/{box}/rollback", operators, s.rollback},
 		{"POST /api/boxes/{box}/delete", admins, s.deleteBox},
+		{"GET /api/boxes/{box}/delete", admins, s.deleteCheck},
 		{"GET /api/boxes/{box}/operations/{operation}", operators, s.operation},
 		{"GET /api/boxes/{box}/secrets", viewers, s.listSecrets},
 		{"GET /api/boxes/{box}/configs", viewers, s.listConfigs},

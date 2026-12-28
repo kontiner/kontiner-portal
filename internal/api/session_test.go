@@ -172,6 +172,7 @@ var routeAccess = map[string][]string{
 	"POST /api/manifest/preview":                                        {"operator", "admin"},
 	"POST /api/manifest":                                                {"operator", "admin"},
 	"POST /api/boxes/{box}/delete":                                      {"admin"},
+	"GET /api/boxes/{box}/delete":                                       {"admin"},
 	"POST /api/boxes/{box}/rollback":                                    {"operator", "admin"},
 	"GET /api/boxes/{box}/operations/{operation}":                       {"operator", "admin"},
 	"POST /api/boxes/{box}/instances/{instance}/command":                {"admin"},

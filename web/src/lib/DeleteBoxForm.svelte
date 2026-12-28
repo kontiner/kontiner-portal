@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Button, Label } from 'bits-ui';
-	import { ApiError, deleteBox, getBox, getConfigs, type BoxDetail, type Operation } from '#lib/api.ts';
+	import { ApiError, canDeleteBox, deleteBox, getBox, getConfigs, type BoxDetail, type Operation } from '#lib/api.ts';
 	import { follow } from '#lib/operation.ts';
 	import type { Polled } from '#lib/polled.svelte.ts';
 	import { button, field } from '#lib/styles.ts';
@@ -10,6 +10,7 @@
 	/** The Box that the user decides on. */
 	let seen = $state.raw<BoxDetail>();
 	let configs = $state.raw<string[]>([]);
+	let supported = $state(true);
 	let typed = $state('');
 	let password = $state('');
 	let problem = $state('');
@@ -28,7 +29,8 @@
 
 	async function look() {
 		seen = undefined;
-		const [box, known] = await Promise.all([getBox(name), getConfigs(name).catch(() => [])]);
+		const [box, known, can] = await Promise.all([getBox(name), getConfigs(name).catch(() => []), canDeleteBox(name)]);
+		supported = can;
 		configs = known.map((c) => c.name);
 		seen = box;
 	}
@@ -74,6 +76,9 @@
 			<Button.Root href="/" class={button}>All Boxes</Button.Root>
 			<Button.Root onclick={onclose} class={button}>Close</Button.Root>
 		</div>
+	{:else if !supported}
+		<p>This version of Kontiner cannot make sure that it deletes only the Box that you see here, so the portal does not delete it. Upgrade Kontiner first, or use <code>kt delete box {name}</code>.</p>
+		<div class="flex justify-end"><Button.Root onclick={onclose} class={button}>Close</Button.Root></div>
 	{:else}
 		{#if seen}
 			<div>
