@@ -249,6 +249,47 @@ export async function listBoxes(signal?: AbortSignal): Promise<Box[]> {
 export const getBox = (name: string, signal?: AbortSignal) =>
 	call<BoxDetail>('GET', `/api/boxes/${encodeURIComponent(name)}`, undefined, signal);
 
+/** What a revision did to one member of the Box. */
+export interface Change {
+	kind: string;
+	name: string;
+	/** added, removed, or changed. */
+	change: string;
+	/** Only the image and the replicas have from and to. */
+	fields: { name: string; from?: string; to?: string }[];
+}
+
+/** One row of a Box's history. */
+export interface Revision {
+	revision: number;
+	createdAt: string;
+	current: boolean;
+	lastSucceeded: boolean;
+	/** '' when unknown, as are action and phase. */
+	caller: string;
+	action: string;
+	rolledBackTo?: number;
+	phase: string;
+	reason: string;
+	changes: Change[];
+}
+
+export interface History {
+	/** Newest first. */
+	items: Revision[];
+	/** The before of the following page, 0 on the last one. */
+	next: number;
+}
+
+/** before is a revision number, or '' for the newest page. */
+export const getHistory = (box: string, before: string, signal?: AbortSignal) =>
+	call<History>(
+		'GET',
+		`/api/boxes/${encodeURIComponent(box)}/revisions${before && `?${new URLSearchParams({ before })}`}`,
+		undefined,
+		signal
+	);
+
 export const getWorkload = (box: string, name: string, signal?: AbortSignal) =>
 	call<WorkloadDetail>(
 		'GET',
