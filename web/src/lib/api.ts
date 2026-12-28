@@ -9,6 +9,21 @@ export interface Box {
 	instances: number;
 	ready: number;
 	updatedAt: string;
+	/** Of its workloads, without CronJob runs. */
+	cpu: Usage;
+	memory: Usage;
+}
+
+/** CPU in cores, or memory in bytes, of all instances of a workload or a Box. */
+export interface Usage {
+	/** Missing when no instance's use is known. */
+	used?: number;
+	/** Some instances are missing from used. */
+	partial: boolean;
+	/** For all replicas, as is limit. Missing when the master is too old to say. */
+	requested?: number;
+	/** Missing when requested is, or when there is none. */
+	limit?: number;
 }
 
 /** One row of a Box's workloads. */
@@ -20,6 +35,8 @@ export interface Workload {
 	/** Placed. */
 	instances: number;
 	ready: number;
+	cpu: Usage;
+	memory: Usage;
 }
 
 export interface CronJob {
@@ -90,6 +107,11 @@ export interface Instance {
 	revision: number;
 	/** What the worker last reported, or ''. */
 	reason: string;
+	/** Missing when not known; 0 means that it uses nothing. */
+	cpuCores?: number;
+	memoryBytes?: number;
+	/** Missing before the first report, and from an older master. */
+	reportedAt?: string;
 }
 
 export interface LogLine {

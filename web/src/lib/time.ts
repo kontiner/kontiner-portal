@@ -16,11 +16,12 @@ export function formatDateTime(value: string): string {
 	return `${date} ${time} (${formatOffset(-d.getTimezoneOffset())})`;
 }
 
-/** How long before now: "just now", "5 min ago", "3 h ago", "12 days ago". */
+/** How long before now: "just now", "40 s ago", "5 min ago", "3 h ago", "12 days ago". */
 export function formatAgo(value: string, now: number): string {
 	const seconds = (now - new Date(value).getTime()) / 1000;
 	if (Number.isNaN(seconds)) return 'unknown';
-	if (seconds < 60) return 'just now'; // also a clock slightly behind the server's
+	if (seconds < 10) return 'just now'; // also a clock slightly behind the server's
+	if (seconds < 60) return `${Math.floor(seconds)} s ago`;
 	if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
 	if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
 	const days = Math.floor(seconds / 86400);

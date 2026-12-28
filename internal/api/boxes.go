@@ -21,6 +21,8 @@ type Box struct {
 	Instances             int       `json:"instances"`             // without those being stopped
 	Ready                 int       `json:"ready"`
 	UpdatedAt             time.Time `json:"updatedAt"`
+	CPU                   Usage     `json:"cpu"` // of its workloads
+	Memory                Usage     `json:"memory"`
 }
 
 // BoxList is the answer of GET /api/boxes.
@@ -34,13 +36,42 @@ func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) 
 		clusterError(w, r, err)
 		return
 	}
+	// These lists are of every Box.
+	workloads, err := s.Cluster.ListWorkloads(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	instances, err := s.Cluster.ListInstances(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	loads := map[string]*load{}
+	for _, b := range boxes {
+		loads[b.Name] = &load{}
+	}
+	type key struct{ box, workload string }
+	known := map[key]bool{}
+	for _, wl := range workloads {
+		if l := loads[wl.Box]; l != nil {
+			known[key{wl.Box, wl.Name}] = true
+			l.workload(wl.Replicas, wl.Requests, wl.Limits)
+		}
+	}
+	for _, in := range instances {
+		if known[key{in.Box, in.Workload}] { // not a CronJob's run
+			loads[in.Box].instance(in)
+		}
+	}
 	out := BoxList{Items: make([]Box, 0, len(boxes))}
 	for _, b := range boxes {
 		if !u.MayUseBox(b.Name) {
 			continue
 		}
+		cpu, memory := loads[b.Name].usage()
 		out.Items = append(out.Items, Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
-			LastOperationPhase: b.LastOperationPhase, Instances: b.Instances, Ready: b.Ready, UpdatedAt: b.UpdatedAt})
+			LastOperationPhase: b.LastOperationPhase, Instances: b.Instances, Ready: b.Ready, UpdatedAt: b.UpdatedAt, CPU: cpu, Memory: memory})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -114,6 +145,8 @@ type Workload struct {
 	Replicas  int    `json:"replicas"`  // wanted
 	Instances int    `json:"instances"` // placed, without those being stopped
 	Ready     int    `json:"ready"`
+	CPU       Usage  `json:"cpu"`
+	Memory    Usage  `json:"memory"`
 }
 
 // box returns the Box that the path names, or answers the request and
@@ -168,6 +201,7 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 	out.Box = Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
 		LastOperationPhase: b.LastOperationPhase, UpdatedAt: b.Updated}
 	out.Instances, out.Ready = count(b.Instances)
+	out.CPU, out.Memory = usage(b.Workloads...)
 	for _, wl := range b.Workloads {
 		out.Workloads = append(out.Workloads, workload(wl))
 	}
@@ -215,6 +249,10 @@ func cronJob(j sdk.CronJob) CronJob {
 func workload(wl sdk.Workload) Workload {
 	x := Workload{Name: wl.Name, Image: wl.Image, Replicas: wl.Replicas}
 	x.Instances, x.Ready = count(wl.Instances)
+	x.CPU, x.Memory = usage(wl)
+	if wl.Limits.CPUMillis == 0 {
+		x.CPU.Limit = nil // also with no replicas, where the sum is 0
+	}
 	return x
 }
 
@@ -237,6 +275,12 @@ type Instance struct {
 	Stopping bool   `json:"stopping"`
 	Revision int64  `json:"revision"`
 	Reason   string `json:"reason"` // what the worker last reported, or ""
+	// CPUCores and MemoryBytes are left out when they are not known; 0
+	// means that the instance uses nothing. ReportedAt is left out when it
+	// was never reported, or the master is too old to say.
+	CPUCores    *float64  `json:"cpuCores,omitempty"`
+	MemoryBytes *uint64   `json:"memoryBytes,omitempty"`
+	ReportedAt  time.Time `json:"reportedAt,omitzero"`
 }
 
 func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -250,8 +294,12 @@ func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User
 		}
 		out := WorkloadDetail{Workload: workload(wl), Box: b.Name, Revision: b.Revision, Items: make([]Instance, 0, len(wl.Instances))}
 		for _, in := range wl.Instances {
-			out.Items = append(out.Items, Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
-				Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason})
+			x := Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
+				Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason}
+			if u := in.Usage; u != nil {
+				x.CPUCores, x.MemoryBytes, x.ReportedAt = u.CPUCores, u.MemoryBytes, u.ReportedAt
+			}
+			out.Items = append(out.Items, x)
 		}
 		writeJSON(w, http.StatusOK, out)
 		return

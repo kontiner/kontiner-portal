@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { formatBytes, formatCores } from './units.ts';
+import { formatBytes, formatCores, formatUsedCores } from './units.ts';
 
 it.each([
 	[0, '0 B'],
@@ -14,3 +14,10 @@ it.each([
 	[250, '0.25'],
 	[2000, '2']
 ])('%d millicores is %s', (millis, want) => expect(formatCores(millis)).toBe(want));
+
+it.each([
+	[0, '0'],
+	[0.0004, '<0.01'],
+	[0.254, '0.25'],
+	[2, '2']
+])('uses %d cores: %s', (cores, want) => expect(formatUsedCores(cores)).toBe(want));
