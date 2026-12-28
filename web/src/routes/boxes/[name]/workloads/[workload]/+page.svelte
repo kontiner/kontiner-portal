@@ -49,7 +49,9 @@
 		items={w.items}
 	>
 		{#snippet row(i)}
-			<th scope="row" class="break-all">{i.id}</th>
+			<th scope="row" class="break-all">
+				<a href="/boxes/{box}/instances/{i.id}" class="hover:underline">{i.id}</a>
+			</th>
 			<td class="whitespace-nowrap"><StatusDot status={instanceStatus(i)} /></td>
 			<td>{i.node}</td>
 			<td class="text-right tabular-nums">

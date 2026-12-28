@@ -1,7 +1,5 @@
 import { ApiError } from './api.ts';
 
-const every = 5000;
-
 /** Data that is loaded again every few seconds while the page is visible. */
 export class Polled<T> {
 	/** The last answer; it stays while the portal or the cluster is down. */
@@ -11,9 +9,12 @@ export class Polled<T> {
 	loadedAt = $state('');
 	now = $state(Date.now());
 	#get: (signal?: AbortSignal) => Promise<T>;
+	#every: number;
 
-	constructor(get: (signal?: AbortSignal) => Promise<T>) {
+	/** every is the pause between two loads, in milliseconds. */
+	constructor(get: (signal?: AbortSignal) => Promise<T>, every = 5000) {
 		this.#get = get;
+		this.#every = every;
 	}
 
 	async load(signal?: AbortSignal) {
@@ -41,7 +42,7 @@ export class Polled<T> {
 		// The next request starts only after the last one ended.
 		const loop = async () => {
 			if (!document.hidden) await this.load(stop.signal);
-			if (!stop.signal.aborted) timer = setTimeout(loop, every);
+			if (!stop.signal.aborted) timer = setTimeout(loop, this.#every);
 		};
 		loop();
 		return () => {
