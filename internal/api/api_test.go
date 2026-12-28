@@ -89,6 +89,18 @@ func (f fakeCluster) CordonNode(context.Context, string) (*sdk.Node, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
 
+func (f fakeCluster) PreviewDrain(context.Context, string) (*sdk.DrainPreview, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
+func (f fakeCluster) DrainNode(context.Context, string, sdk.DrainOptions) (*sdk.DrainStatus, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
+func (f fakeCluster) GetDrain(context.Context, string) (*sdk.DrainStatus, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
 func (f fakeCluster) UncordonNode(context.Context, string) (*sdk.Node, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }

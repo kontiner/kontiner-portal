@@ -60,6 +60,7 @@
 			{#if n && session.user?.role === 'admin'}
 				{#if n.cordoned || n.draining}<Button.Root onclick={() => change(true)} class={button}>Uncordon</Button.Root>
 				{:else}<Button.Root onclick={() => change(false)} class={button}>Cordon</Button.Root>{/if}
+				<Button.Root href="/nodes/{name}/drain" class={button}>{n.draining ? 'Drain progress' : 'Drain'}</Button.Root>
 			{/if}
 			<Button.Root onclick={() => nodes.load()} class={button}>Refresh</Button.Root>
 		</div>
