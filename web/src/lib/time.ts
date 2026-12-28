@@ -16,6 +16,12 @@ export function formatDateTime(value: string): string {
 	return `${date} ${time} (${formatOffset(-d.getTimezoneOffset())})`;
 }
 
+/** The time of day in the viewer's time zone: 14:03, or 14:03:27. */
+export function formatClock(ms: number, seconds = false): string {
+	const d = new Date(ms);
+	return `${two(d.getHours())}:${two(d.getMinutes())}${seconds ? ':' + two(d.getSeconds()) : ''}`;
+}
+
 /** How long before now: "just now", "40 s ago", "5 min ago", "3 h ago", "12 days ago". */
 export function formatAgo(value: string, now: number): string {
 	const seconds = (now - new Date(value).getTime()) / 1000;

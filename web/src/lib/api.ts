@@ -285,6 +285,29 @@ export async function listBoxes(signal?: AbortSignal): Promise<Box[]> {
 export const getBox = (name: string, signal?: AbortSignal) =>
 	call<BoxDetail>('GET', `/api/boxes/${encodeURIComponent(name)}`, undefined, signal);
 
+/** CPU in cores, or memory in bytes, at regular times. */
+export interface UsageSeries {
+	/** null where the use is not known, 0 where nothing ran. */
+	values: (number | null)[];
+	/** Indexes of values that some instances are missing from. */
+	partial: number[];
+}
+
+export interface UsageHistory {
+	/** false when the portal has no Prometheus; the rest is then empty. */
+	on: boolean;
+	/** The time of the first value. */
+	start?: string;
+	/** Seconds between two values. */
+	step: number;
+	cpu: UsageSeries;
+	memory: UsageSeries;
+}
+
+/** The last hour of a Box's workloads. */
+export const getUsageHistory = (box: string, signal?: AbortSignal) =>
+	call<UsageHistory>('GET', `/api/boxes/${encodeURIComponent(box)}/usage`, undefined, signal);
+
 /** What a revision did to one member of the Box. */
 export interface Change {
 	kind: string;
