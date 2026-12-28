@@ -34,3 +34,14 @@ export function instanceStatus(i: Pick<Instance, 'phase' | 'ready' | 'stopping'>
 	if (i.ready) return { label: 'Ready', tone: 'good' };
 	return { label: i.phase === 'Running' ? 'Not ready' : i.phase, tone: i.phase === 'Failed' ? 'bad' : 'busy' };
 }
+
+/** The outcome of a CronJob's run. */
+export function lastRunStatus(run: { phase: string }): Status {
+	const tones: Record<string, Tone> = { Succeeded: 'good', Failed: 'bad' };
+	return { label: run.phase, tone: tones[run.phase] ?? 'busy' };
+}
+
+export function volumeStatus(v: { status: string }): Status {
+	const tones: Record<string, Tone> = { Ready: 'good', Missing: 'bad' };
+	return { label: v.status, tone: tones[v.status] ?? 'busy' };
+}

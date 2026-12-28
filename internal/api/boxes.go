@@ -1,8 +1,10 @@
 package api
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/savana-id/kontiner/sdk"
@@ -47,6 +49,61 @@ func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) 
 type BoxDetail struct {
 	Box
 	Workloads []Workload `json:"workloads"`
+	CronJobs  []CronJob  `json:"cronJobs"`
+	Services  []Service  `json:"services"`
+	Ingresses []Ingress  `json:"ingresses"`
+	Volumes   []Volume   `json:"volumes"`
+}
+
+// Volume is one row of the volumes that a Box declares. Kontiner does not
+// report their size.
+type Volume struct {
+	Name   string   `json:"name"`
+	Status string   `json:"status"` // Ready, Creating, or Missing
+	Nodes  []string `json:"nodes"`  // that hold a copy
+	UsedBy string   `json:"usedBy"` // this Box's instance that mounts it, or ""
+}
+
+// Service is one row of a Box's Services. It does not say which other Boxes
+// may reach the Service: the user may not be allowed to know their names.
+type Service struct {
+	Name       string `json:"name"`
+	Type       string `json:"type"` // ClusterIP or NodePort
+	Protocol   string `json:"protocol"`
+	Port       int    `json:"port"`
+	TargetPort int    `json:"targetPort"`
+	NodePort   int    `json:"nodePort,omitempty"`
+	Workload   string `json:"workload"`
+	Endpoints  int    `json:"endpoints"` // ready instances it reaches
+}
+
+// Ingress is one row of a Box's Ingresses.
+type Ingress struct {
+	Name     string `json:"name"`
+	Host     string `json:"host"`
+	Path     string `json:"path"`
+	Service  string `json:"service"`
+	Backends int    `json:"backends"` // ready instances behind it
+}
+
+// CronJob is one row of a Box's CronJobs.
+type CronJob struct {
+	Name     string `json:"name"`
+	Schedule string `json:"schedule"`
+	TimeZone string `json:"timeZone"` // of the schedule
+	Suspend  bool   `json:"suspend"`
+	Active   int    `json:"active"`  // runs in progress
+	Waiting  string `json:"waiting"` // why a due run has not started yet, or ""
+	// Next is left out when no run is planned, and Last before the first run.
+	Next time.Time `json:"next,omitzero"`
+	Last *CronRun  `json:"last,omitempty"`
+}
+
+// CronRun is a CronJob's latest run.
+type CronRun struct {
+	Phase     string    `json:"phase"`
+	Scheduled time.Time `json:"scheduled"`
+	Reason    string    `json:"reason"`
 }
 
 // Workload is one row of a Box's workloads. It has no environment: viewers
@@ -86,14 +143,73 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if b == nil {
 		return
 	}
-	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads))}
+	// These lists are of every Box.
+	jobs, err := s.Cluster.ListCronJobs(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	services, err := s.Cluster.ListServices(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	ingresses, err := s.Cluster.ListIngresses(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	volumes, err := s.Cluster.ListVolumes(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads)), CronJobs: []CronJob{}, Services: []Service{}, Ingresses: []Ingress{}, Volumes: []Volume{}}
 	out.Box = Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
 		LastOperationPhase: b.LastOperationPhase, UpdatedAt: b.Updated}
 	out.Instances, out.Ready = count(b.Instances)
 	for _, wl := range b.Workloads {
 		out.Workloads = append(out.Workloads, workload(wl))
 	}
+	for _, j := range jobs {
+		if j.Box == b.Name {
+			out.CronJobs = append(out.CronJobs, cronJob(j))
+		}
+	}
+	for _, v := range services {
+		if v.Box == b.Name {
+			out.Services = append(out.Services, Service{Name: v.Name, Type: v.Type, Protocol: v.Protocol, Port: v.Port,
+				TargetPort: v.TargetPort, NodePort: v.NodePort, Workload: v.Workload, Endpoints: v.Endpoints})
+		}
+	}
+	for _, v := range ingresses {
+		if v.Box == b.Name {
+			out.Ingresses = append(out.Ingresses, Ingress{Name: v.Name, Host: v.Host, Path: v.Path, Service: v.Service, Backends: v.Backends})
+		}
+	}
+	for _, v := range volumes {
+		if v.Box != b.Name {
+			continue
+		}
+		x := Volume{Name: v.Name, Status: v.Status, Nodes: append([]string{}, v.Nodes...)}
+		// A volume can have moved here from another Box whose instance still
+		// runs; that name is not for this Box's users.
+		if slices.ContainsFunc(b.Instances, func(in sdk.Instance) bool { return in.ID == v.UsedBy }) {
+			x.UsedBy = v.UsedBy
+		}
+		out.Volumes = append(out.Volumes, x)
+	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func cronJob(j sdk.CronJob) CronJob {
+	x := CronJob{Name: j.Name, Schedule: j.Schedule, TimeZone: cmp.Or(j.TimeZone, "UTC"), Suspend: j.Suspend,
+		Active: j.Active, Waiting: j.Waiting, Next: j.NextSchedule}
+	if n := len(j.Runs); n > 0 {
+		last := j.Runs[n-1]
+		x.Last = &CronRun{Phase: last.Phase, Scheduled: last.Scheduled, Reason: last.Reason}
+	}
+	return x
 }
 
 func workload(wl sdk.Workload) Workload {

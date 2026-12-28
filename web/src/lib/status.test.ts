@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { boxStatus, instanceStatus, workloadStatus } from './status.ts';
+import { boxStatus, instanceStatus, lastRunStatus, volumeStatus, workloadStatus } from './status.ts';
 
 it.each([
 	[2, 2, 'Succeeded', 'Ready'],
@@ -32,3 +32,18 @@ it.each([
 ])('%s, ready %s, stopping %s: %s', (phase, ready, stopping, label, tone) =>
 	expect(instanceStatus({ phase, ready, stopping })).toEqual({ label, tone })
 );
+
+it.each([
+	['Succeeded', 'good'],
+	['Failed', 'bad'],
+	['Running', 'busy'],
+	['Skipped', 'busy']
+])('last run %s is %s', (phase, tone) =>
+	expect(lastRunStatus({ phase })).toEqual({ label: phase, tone })
+);
+
+it.each([
+	['Ready', 'good'],
+	['Creating', 'busy'],
+	['Missing', 'bad']
+])('volume %s is %s', (status, tone) => expect(volumeStatus({ status }).tone).toBe(tone));

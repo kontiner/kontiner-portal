@@ -3,9 +3,10 @@
 	import { Button } from 'bits-ui';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
+	import Table from '#lib/Table.svelte';
 	import { getBox } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
-	import { boxStatus, workloadStatus } from '#lib/status.ts';
+	import { boxStatus, lastRunStatus, volumeStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
 
@@ -43,35 +44,93 @@
 		<div><dt>Updated</dt><dd>{formatDateTime(b.updatedAt)}, {formatAgo(b.updatedAt, box.now)}</dd></div>
 	</dl>
 
-	<h2 class="mb-2 font-semibold">Workloads</h2>
-	{#if b.workloads.length === 0}
-		<p class="text-sm text-stone-500 dark:text-stone-400">This Box has no workloads.</p>
-	{:else}
-		<div class="overflow-x-auto rounded-lg border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
-			<table class="w-full text-left text-sm">
-				<thead class="border-b border-stone-200 text-stone-500 dark:border-stone-800 dark:text-stone-400">
-					<tr>
-						<th scope="col" class="px-4 py-2 font-medium">Name</th>
-						<th scope="col" class="px-4 py-2 font-medium">Status</th>
-						<th scope="col" class="px-4 py-2 text-right font-medium">Ready</th>
-						<th scope="col" class="px-4 py-2 font-medium">Image</th>
-					</tr>
-				</thead>
-				<tbody class="divide-y divide-stone-100 dark:divide-stone-800">
-					{#each b.workloads as w (w.name)}
-						<tr>
-							<th scope="row" class="px-4 py-2 font-medium">
-								<a href="/boxes/{name}/workloads/{w.name}" class="hover:underline">{w.name}</a>
-							</th>
-							<td class="px-4 py-2 whitespace-nowrap"><StatusDot status={workloadStatus(w)} /></td>
-							<td class="px-4 py-2 text-right tabular-nums">{w.ready}/{w.replicas}</td>
-							<td class="px-4 py-2 break-all">{w.image}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	{/if}
+	<Table
+		title="Workloads"
+		empty="This Box has no workloads."
+		columns={['Name', 'Status', 'Ready', 'Image']}
+		numeric={['Ready']}
+		items={b.workloads}
+	>
+		{#snippet row(w)}
+			<th scope="row"><a href="/boxes/{name}/workloads/{w.name}" class="hover:underline">{w.name}</a></th>
+			<td class="whitespace-nowrap"><StatusDot status={workloadStatus(w)} /></td>
+			<td class="text-right tabular-nums">{w.ready}/{w.replicas}</td>
+			<td class="break-all">{w.image}</td>
+		{/snippet}
+	</Table>
+
+	<Table
+		title="CronJobs"
+		empty="This Box has no CronJobs."
+		columns={['Name', 'Schedule', 'Last run', 'Next run']}
+		items={b.cronJobs}
+	>
+		{#snippet row(j)}
+			<th scope="row">{j.name}</th>
+			<td class="whitespace-nowrap"><code>{j.schedule}</code><small>{j.timeZone}</small></td>
+			<td>
+				{#if j.last}
+					<StatusDot status={lastRunStatus(j.last)} />
+					<small>{formatDateTime(j.last.scheduled)}, {formatAgo(j.last.scheduled, box.now)}</small>
+					{#if j.last.reason}<small>{j.last.reason}</small>{/if}
+				{:else}
+					No runs yet
+				{/if}
+			</td>
+			<td>
+				{#if j.suspend}Suspended{:else if j.next}{formatDateTime(j.next)}{:else}None planned{/if}
+				{#if j.waiting}<small>Waiting: {j.waiting}</small>{/if}
+			</td>
+		{/snippet}
+	</Table>
+
+	<Table
+		title="Services"
+		empty="This Box has no Services."
+		columns={['Name', 'Type', 'Port', 'Workload', 'Ready instances']}
+		numeric={['Ready instances']}
+		items={b.services}
+	>
+		{#snippet row(s)}
+			<th scope="row">{s.name}</th>
+			<td>{s.type}</td>
+			<td class="whitespace-nowrap">
+				{s.port}/{s.protocol}<small>to {s.targetPort} in the instance</small>
+				{#if s.nodePort}<small>{s.nodePort} on every node</small>{/if}
+			</td>
+			<td>{s.workload}</td>
+			<td class="text-right tabular-nums">{s.endpoints}</td>
+		{/snippet}
+	</Table>
+
+	<Table
+		title="Ingresses"
+		empty="This Box has no Ingresses."
+		columns={['Name', 'Host and path', 'Service', 'Ready instances']}
+		numeric={['Ready instances']}
+		items={b.ingresses}
+	>
+		{#snippet row(i)}
+			<th scope="row">{i.name}</th>
+			<td class="break-all">{i.host}{i.path}</td>
+			<td>{i.service}</td>
+			<td class="text-right tabular-nums">{i.backends}</td>
+		{/snippet}
+	</Table>
+
+	<Table
+		title="Volumes"
+		empty="This Box has no volumes."
+		columns={['Name', 'Status', 'Node', 'Used by']}
+		items={b.volumes}
+	>
+		{#snippet row(v)}
+			<th scope="row">{v.name}</th>
+			<td class="whitespace-nowrap"><StatusDot status={volumeStatus(v)} /></td>
+			<td>{v.nodes.join(', ')}</td>
+			<td class="break-all">{v.usedBy}</td>
+		{/snippet}
+	</Table>
 {:else if !box.problem}
 	<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>
 {/if}

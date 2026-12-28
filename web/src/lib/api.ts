@@ -22,8 +22,63 @@ export interface Workload {
 	ready: number;
 }
 
+export interface CronJob {
+	name: string;
+	schedule: string;
+	/** Of the schedule. */
+	timeZone: string;
+	suspend: boolean;
+	/** Runs in progress. */
+	active: number;
+	/** Why a due run has not started yet, or ''. */
+	waiting: string;
+	/** Missing when no run is planned. */
+	next?: string;
+	/** The latest run; missing before the first one. */
+	last?: { phase: string; scheduled: string; reason: string };
+}
+
+export interface Service {
+	name: string;
+	/** ClusterIP or NodePort. */
+	type: string;
+	protocol: string;
+	port: number;
+	/** The port in the instance. */
+	targetPort: number;
+	/** Missing unless type is NodePort. */
+	nodePort?: number;
+	workload: string;
+	/** Ready instances that it reaches. */
+	endpoints: number;
+}
+
+export interface Ingress {
+	name: string;
+	host: string;
+	path: string;
+	service: string;
+	/** Ready instances behind it. */
+	backends: number;
+}
+
+/** A volume that the Box declares. Kontiner does not report its size. */
+export interface Volume {
+	name: string;
+	/** Ready, Creating, or Missing. */
+	status: string;
+	/** The nodes that hold a copy. */
+	nodes: string[];
+	/** The Box's instance that mounts it, or ''. */
+	usedBy: string;
+}
+
 export interface BoxDetail extends Box {
 	workloads: Workload[];
+	cronJobs: CronJob[];
+	services: Service[];
+	ingresses: Ingress[];
+	volumes: Volume[];
 }
 
 export interface Instance {
