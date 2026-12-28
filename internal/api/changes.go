@@ -119,6 +119,10 @@ func (s *server) restart(w http.ResponseWriter, r *http.Request, u auth.User) {
 		})
 }
 
+// agentOfPlugin is in the master's refusal to change a plugin's agent; the
+// SDK has no other sign of it in an error.
+const agentOfPlugin = "is the agent of plugin"
+
 var errPlugin, errNoInstance, errStopping = errors.New("managed by a plugin"), errors.New("no such instance"), errors.New("already stopping")
 
 // deleteInstance deletes one instance; Kontiner puts a new one in its place.
@@ -230,7 +234,7 @@ func (s *server) change(w http.ResponseWriter, r *http.Request, u auth.User, b *
 	case errors.Is(err, sdk.ErrConflict):
 		refuse(http.StatusConflict, "box_busy", "Another change of this Box is still in progress. Try again when it has ended.", "another change was in progress")
 	case errors.Is(err, sdk.ErrInvalid) && errors.As(err, &api):
-		if strings.Contains(api.Message, "is the agent of plugin") { // the SDK has no other sign of it in an error
+		if strings.Contains(api.Message, agentOfPlugin) {
 			refuse(http.StatusForbidden, "plugin_managed", "A plugin manages this workload, so it cannot be changed here.", "managed by a plugin")
 			return
 		}
