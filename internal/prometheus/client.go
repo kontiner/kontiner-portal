@@ -103,6 +103,17 @@ func (p *Client) Usage(ctx context.Context, box, workload string, r Range) (Usag
 	return p.ask(ctx, usageQuery(box, workload, r), r, "cpu", "memory")
 }
 
+// Peak returns the most CPU in cores and memory in bytes that one instance of a
+// workload used in the 7 days before now, or nil for what is not known.
+func (p *Client) Peak(ctx context.Context, box, workload string, now time.Time) (cpu, memory *float64, err error) {
+	at := now.UTC().Truncate(Resolution)
+	u, err := p.ask(ctx, peakQuery(box, workload), Range{Start: at, End: at, Step: Resolution}, "cpu", "memory")
+	if err != nil {
+		return nil, nil, err
+	}
+	return u.CPU.Values[0], u.Memory.Values[0], nil
+}
+
 // Instance returns the same of one instance of a Box, which can be of a CronJob.
 // There is no value for the time that it did not run or did not report.
 func (p *Client) Instance(ctx context.Context, box, id string, r Range) (Usage, error) {
@@ -220,6 +231,17 @@ func usageQuery(box, workload string, r Range) string {
 		parts = append(parts,
 			label(over(r, "avg_over_time", `sum(`+known+`) or `+none), m.what),
 			label(over(r, "max_over_time", `count(`+running+` unless on (instance_id) `+known+`)`), m.what+" missing"))
+	}
+	return strings.Join(parts, " or ")
+}
+
+// peakQuery reads every sample and not averages, which would hide a peak. What
+// the master repeats of a silent worker was used too, so it needs no heartbeats.
+func peakQuery(box, workload string) string {
+	of := job + `,box=` + strconv.Quote(box) + `,workload=` + strconv.Quote(workload)
+	var parts []string
+	for _, m := range instanceMetrics {
+		parts = append(parts, label(`max(max_over_time(`+m.metric+`{`+of+`}[7d]))`, m.what))
 	}
 	return strings.Join(parts, " or ")
 }

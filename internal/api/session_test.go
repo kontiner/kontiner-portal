@@ -155,6 +155,9 @@ var routeAccess = map[string][]string{
 	"GET /api/boxes/{box}/workloads/{workload}":          {"viewer", "operator", "admin"},
 	"POST /api/boxes/{box}/workloads/{workload}/scale":   {"operator", "admin"},
 	"POST /api/boxes/{box}/workloads/{workload}/image":   {"operator", "admin"},
+	"GET /api/boxes/{box}/workloads/{workload}/limits":   {"operator", "admin"},
+	"POST /api/boxes/{box}/workloads/{workload}/limits":  {"operator", "admin"},
+	"GET /api/boxes/{box}/workloads/{workload}/room":     {"operator", "admin"},
 	"POST /api/boxes/{box}/workloads/{workload}/restart": {"operator", "admin"},
 	"POST /api/boxes/{box}/rollback":                     {"operator", "admin"},
 	"GET /api/boxes/{box}/operations/{operation}":        {"operator", "admin"},
@@ -182,7 +185,7 @@ func TestEveryRouteWithEveryRole(t *testing.T) {
 	t.Parallel()
 	p := newPortal(t, simulated)
 	var patterns []string
-	for _, r := range (&server{p.cfg}).routes() {
+	for _, r := range (&server{Config: p.cfg}).routes() {
 		patterns = append(patterns, r.pattern)
 		if _, ok := routeAccess[r.pattern]; !ok {
 			t.Errorf("route %q is not in routeAccess: add it with who may call it", r.pattern)

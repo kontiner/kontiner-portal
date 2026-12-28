@@ -3,6 +3,7 @@
 	import { Button } from 'bits-ui';
 	import Dialog from '#lib/Dialog.svelte';
 	import ImageForm from '#lib/ImageForm.svelte';
+	import LimitsForm from '#lib/LimitsForm.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import RestartForm from '#lib/RestartForm.svelte';
 	import ScaleForm from '#lib/ScaleForm.svelte';
@@ -31,10 +32,11 @@
 	let scaling = $state(false);
 	let restarting = $state(false);
 	let imaging = $state(false);
+	let limiting = $state(false);
 	let opened = $state(0); // each time, the form starts afresh
 	$effect(() => {
 		void [box, name]; // another workload closes the form of this one
-		scaling = restarting = imaging = false;
+		scaling = restarting = imaging = limiting = false;
 	});
 </script>
 
@@ -52,6 +54,7 @@
 		{#if w && !w.plugin && mayChange(session.user, box)}
 			<Button.Root onclick={() => { opened++; imaging = true; }} class={button}>Change image</Button.Root>
 			<Button.Root onclick={() => { opened++; scaling = true; }} class={button}>Change replicas</Button.Root>
+			<Button.Root onclick={() => { opened++; limiting = true; }} class={button}>Change limits</Button.Root>
 			<Button.Root onclick={() => { opened++; restarting = true; }} disabled={w.replicas === 0} class={button}>Restart</Button.Root>
 		{/if}
 		<Button.Root onclick={() => workload.load()} class={button}>Refresh</Button.Root>
@@ -110,6 +113,9 @@
 	</Dialog>
 	<Dialog bind:open={imaging} title="Change the image of {name}">
 		{#key opened}<ImageForm {workload} onclose={() => (imaging = false)} />{/key}
+	</Dialog>
+	<Dialog bind:open={limiting} title="Change the limits of {name}">
+		{#key opened}<LimitsForm {box} {name} onchange={() => workload.load()} onclose={() => (limiting = false)} />{/key}
 	</Dialog>
 	<Dialog bind:open={restarting} title="Restart {name}?">
 		{#key opened}<RestartForm {workload} onclose={() => (restarting = false)} />{/key}

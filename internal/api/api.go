@@ -50,7 +50,10 @@ type Config struct {
 	History *prometheus.Client // nil without usage history
 }
 
-type server struct{ Config }
+type server struct {
+	Config
+	checks checks
+}
 
 // access is who may call a route.
 type access int
@@ -84,6 +87,9 @@ func (s *server) routes() []route {
 		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
 		{"POST /api/boxes/{box}/workloads/{workload}/scale", operators, s.scale},
 		{"POST /api/boxes/{box}/workloads/{workload}/image", operators, s.setImage},
+		{"GET /api/boxes/{box}/workloads/{workload}/limits", operators, s.getLimits},
+		{"POST /api/boxes/{box}/workloads/{workload}/limits", operators, s.setLimits},
+		{"GET /api/boxes/{box}/workloads/{workload}/room", operators, s.room},
 		{"POST /api/boxes/{box}/workloads/{workload}/restart", operators, s.restart},
 		{"POST /api/boxes/{box}/rollback", operators, s.rollback},
 		{"GET /api/boxes/{box}/operations/{operation}", operators, s.operation},
@@ -107,7 +113,7 @@ func (s *server) routes() []route {
 
 // New returns the portal's handler.
 func New(cfg Config) http.Handler {
-	s := &server{cfg}
+	s := &server{Config: cfg}
 	mux := http.NewServeMux()
 	for _, r := range s.routes() {
 		mux.HandleFunc(r.pattern, s.guard(r))

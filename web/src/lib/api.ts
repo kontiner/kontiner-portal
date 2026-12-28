@@ -282,6 +282,42 @@ export async function scaleWorkload(box: string, name: string, replicas: number,
 export const setImage = (box: string, workload: string, image: string, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}/image`, { image, revision });
 
+/**
+ * What each replica reserves and may use at most: CPU in thousandths of a
+ * core, memory in bytes. A limit of 0 is not set.
+ */
+export interface Limits {
+	cpuRequest: number;
+	cpuLimit: number;
+	memoryRequest: number;
+	memoryLimit: number;
+	pids: number;
+}
+
+export interface LimitsDetail extends Limits {
+	revision: number;
+	replicas: number;
+	/** An instance stops before the next one starts. */
+	volumes: boolean;
+	/** '' when the master is too old to say. */
+	scaling: string;
+	/** The most that one instance uses now, and used in the past 7 days: cores and bytes. */
+	used: { cpu?: number; memory?: number };
+	peak: { cpu?: number; memory?: number };
+}
+
+const workloadPath = (box: string, workload: string) => `/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}`;
+
+export const getLimits = (box: string, workload: string) => call<LimitsDetail>('GET', `${workloadPath(box, workload)}/limits`);
+
+/** Changes the limits of a workload, if the Box is still at `revision`. */
+export const setLimits = (box: string, workload: string, limits: Limits, revision: number) =>
+	call<{ operation: string }>('POST', `${workloadPath(box, workload)}/limits`, { ...limits, revision });
+
+/** Whether the nodes have room for the workload with these requests. */
+export const getRoom = (box: string, workload: string, l: Limits) =>
+	call<{ room: 'yes' | 'no' | 'unknown' }>('GET', `${workloadPath(box, workload)}/room?cpu=${l.cpuRequest}&memory=${l.memoryRequest}`);
+
 /** Replaces every instance of a workload, if the Box is still at `revision`. */
 export const restartWorkload = (box: string, workload: string, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}/restart`, { revision });
