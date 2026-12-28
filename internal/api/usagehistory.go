@@ -52,7 +52,8 @@ func usageRange(q url.Values, now time.Time) (r prometheus.Range, problem string
 // UsageHistory is the answer of GET /api/boxes/{box}/usage, of the Box's
 // workloads without CronJob runs, as in Box.CPU, and of the same under
 // /workloads/{workload} and /instances/{instance}. That of
-// GET /api/nodes/{node}/usage is of the whole host. See usageRange.
+// GET /api/nodes/{node}/usage is of the whole host, and that of
+// GET /api/boxes/{box}/volumes/{volume}/usage of one volume. See usageRange.
 type UsageHistory struct {
 	// On is false when the portal has no Prometheus. The rest is then empty.
 	On bool `json:"on"`
@@ -61,15 +62,17 @@ type UsageHistory struct {
 	Start time.Time `json:"start,omitzero"`
 	Step  int       `json:"step"`
 	// Averaged says that each value is the average of the Step before it.
-	Averaged bool        `json:"averaged"`
-	CPU      UsageSeries `json:"cpu"`
-	Memory   UsageSeries `json:"memory"`
+	Averaged bool `json:"averaged"`
+	// A volume has only Disk, and only it and a node have that.
+	CPU    UsageSeries `json:"cpu,omitzero"`
+	Memory UsageSeries `json:"memory,omitzero"`
+	Disk   UsageSeries `json:"disk,omitzero"`
 }
 
-// UsageSeries is CPU cores or bytes of memory over time.
+// UsageSeries is CPU cores or bytes of memory or disk over time.
 type UsageSeries struct {
 	// Values has null where the use is not known, and 0 where nothing ran. For
-	// an instance and a node, both are null.
+	// an instance, a node, and a volume, both are null.
 	Values []*float64 `json:"values"`
 	// Partial are the indexes of values that some instances are missing from.
 	Partial []int `json:"partial"`
@@ -77,7 +80,7 @@ type UsageSeries struct {
 
 func (s *server) boxUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if b := s.box(w, r, u); b != nil {
-		s.usageHistory(w, r, func(at prometheus.Range) (cpu, memory prometheus.Series, err error) {
+		s.usageHistory(w, r, func(at prometheus.Range) (prometheus.Usage, error) {
 			return s.History.Usage(r.Context(), b.Name, "", at)
 		})
 	}
@@ -85,7 +88,7 @@ func (s *server) boxUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
 
 func (s *server) workloadUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if b, wl := s.workload(w, r, u); wl != nil {
-		s.usageHistory(w, r, func(at prometheus.Range) (cpu, memory prometheus.Series, err error) {
+		s.usageHistory(w, r, func(at prometheus.Range) (prometheus.Usage, error) {
 			return s.History.Usage(r.Context(), b.Name, wl.Name, at)
 		})
 	}
@@ -93,7 +96,7 @@ func (s *server) workloadUsage(w http.ResponseWriter, r *http.Request, u auth.Us
 
 func (s *server) instanceUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if b, in := s.instance(w, r, u); in != nil {
-		s.usageHistory(w, r, func(at prometheus.Range) (cpu, memory prometheus.Series, err error) {
+		s.usageHistory(w, r, func(at prometheus.Range) (prometheus.Usage, error) {
 			return s.History.Instance(r.Context(), b.Name, in.ID, at)
 		})
 	}
@@ -110,24 +113,54 @@ func (s *server) nodeUsage(w http.ResponseWriter, r *http.Request, _ auth.User) 
 		writeError(w, http.StatusNotFound, "not_found", "There is no such node.")
 		return
 	}
-	s.usageHistory(w, r, func(at prometheus.Range) (cpu, memory prometheus.Series, err error) {
+	s.usageHistory(w, r, func(at prometheus.Range) (prometheus.Usage, error) {
 		return s.History.Node(r.Context(), name, at)
 	})
 }
 
+func (s *server) volumeUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b := s.box(w, r, u)
+	if b == nil {
+		return
+	}
+	volumes, err := s.Cluster.ListVolumes(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	name := r.PathValue("volume")
+	i := slices.IndexFunc(volumes, func(v sdk.Volume) bool { return v.Box == b.Name && v.Name == name })
+	if i < 0 {
+		writeError(w, http.StatusNotFound, "not_found", "This Box has no such volume.")
+		return
+	}
+	s.usageHistory(w, r, func(at prometheus.Range) (prometheus.Usage, error) {
+		return s.History.Volume(r.Context(), name, volumeNode(volumes[i]), at)
+	})
+}
+
+// volumeNode is the node of the copy that is the volume, as in the master's
+// current usage: the owner's, or the only one. It is "" when that is not known.
+func volumeNode(v sdk.Volume) string {
+	if v.Owner == "" && len(v.Nodes) == 1 {
+		return v.Nodes[0]
+	}
+	return v.Owner
+}
+
 // usageHistory answers with what ask returns. The caller has checked that the
 // user may see it. ask is not called without Prometheus.
-func (s *server) usageHistory(w http.ResponseWriter, r *http.Request, ask func(prometheus.Range) (cpu, memory prometheus.Series, err error)) {
+func (s *server) usageHistory(w http.ResponseWriter, r *http.Request, ask func(prometheus.Range) (prometheus.Usage, error)) {
 	at, problem := usageRange(r.URL.Query(), time.Now())
 	if problem != "" {
 		writeError(w, http.StatusBadRequest, "invalid", problem)
 		return
 	}
 	if s.History == nil {
-		writeJSON(w, http.StatusOK, UsageHistory{CPU: usageSeries(prometheus.Series{}), Memory: usageSeries(prometheus.Series{})})
+		writeJSON(w, http.StatusOK, UsageHistory{})
 		return
 	}
-	cpu, memory, err := ask(at)
+	u, err := ask(at)
 	if err != nil {
 		if r.Context().Err() == nil {
 			log.Printf("portal: %s %s: %v", r.Method, r.URL.Path, err)
@@ -135,9 +168,13 @@ func (s *server) usageHistory(w http.ResponseWriter, r *http.Request, ask func(p
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, UsageHistory{On: true, Start: at.Start, Step: int(at.Step / time.Second), Averaged: at.Averaged(), CPU: usageSeries(cpu), Memory: usageSeries(memory)})
+	writeJSON(w, http.StatusOK, UsageHistory{On: true, Start: at.Start, Step: int(at.Step / time.Second), Averaged: at.Averaged(),
+		CPU: usageSeries(u.CPU), Memory: usageSeries(u.Memory), Disk: usageSeries(u.Disk)})
 }
 
 func usageSeries(s prometheus.Series) UsageSeries {
+	if s.Values == nil { // not asked for
+		return UsageSeries{}
+	}
 	return UsageSeries{Values: append([]*float64{}, s.Values...), Partial: append([]int{}, s.Partial...)}
 }

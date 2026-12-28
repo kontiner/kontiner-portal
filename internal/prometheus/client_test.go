@@ -46,15 +46,18 @@ func TestUsage(t *testing.T) {
 			{"metric":{"what":"memory"},"values":[[1170,"7"],[1200,"NaN"],[1230.0,"1.5e9"],[1260,"+Inf"],[1290,"7"]]},
 			{"metric":{"what":"other"},"values":[[1200,"9"]]}]}}`)
 	})
-	cpu, memory, err := c.Usage(t.Context(), "shop", "", hour)
+	u, err := c.Usage(t.Context(), "shop", "", hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := show(cpu); got != "0 - 0.25[2]" { // a gap is not 0
+	if got := show(u.CPU); got != "0 - 0.25[2]" { // a gap is not 0
 		t.Errorf("CPU %s", got)
 	}
-	if got := show(memory); got != "- 1.5e+09 -[]" {
+	if got := show(u.Memory); got != "- 1.5e+09 -[]" {
 		t.Errorf("memory %s", got)
+	}
+	if u.Disk.Values != nil { // not asked for
+		t.Errorf("disk %s", show(u.Disk))
 	}
 }
 
@@ -76,7 +79,7 @@ func TestBadAnswers(t *testing.T) {
 			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
 		},
 	} {
-		if _, _, err := serve(t, h).Usage(t.Context(), "shop", "", hour); err == nil {
+		if _, err := serve(t, h).Usage(t.Context(), "shop", "", hour); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
@@ -145,15 +148,51 @@ func TestQueryKeepsToTheNode(t *testing.T) {
 	if q := nodeQuery(bad, hour); strings.Count(q, `up{x=`) != strings.Count(q, `worker="a\"} or up{x=\""`) {
 		t.Errorf("the node is not quoted: %s", q)
 	}
-	for r, averages := range map[Range]int{hour: 0, {Step: time.Hour}: 2} {
+	for r, averages := range map[Range]int{hour: 0, {Step: time.Hour}: 3} {
 		q := nodeQuery("w1", r)
-		if strings.Count(q, `{job="kontiner",worker="w1"}`) != 2 || strings.Count(q, "{") != 2 || strings.Count(q, "avg_over_time(") != averages {
+		if strings.Count(q, `{job="kontiner",worker="w1"}`) != 4 || strings.Count(q, "{") != 4 || strings.Count(q, "avg_over_time(") != averages {
 			t.Error(q)
 		}
-		cpu, memory, _ := strings.Cut(q, " or ")
-		if !strings.Contains(cpu, "host_cpu_used_cores{") || !strings.Contains(cpu, `"cpu"`) || !strings.Contains(memory, "host_memory_used_bytes{") || !strings.Contains(memory, `"memory"`) {
-			t.Errorf("mixed up: %s", q)
+		parts := strings.Split(q, " or ")
+		for i, want := range [][]string{{"host_cpu_used_cores{", `"cpu"`}, {"host_memory_used_bytes{", `"memory"`}, {"disk_size_bytes{", " - max(kontiner_worker_reported_disk_free_bytes{", `"disk"`}} {
+			for _, w := range want {
+				if len(parts) != 3 || !strings.Contains(parts[i], w) {
+					t.Errorf("no %s in part %d: %s", w, i, q)
+				}
+			}
 		}
+	}
+}
+
+func TestQueryKeepsToTheVolume(t *testing.T) {
+	t.Parallel()
+	const bad = `a"} or up{x="`
+	for _, q := range []string{volumeQuery(bad, "w1", hour), volumeQuery("data", bad, hour)} {
+		if strings.Count(q, `up{x=`) != 1 || strings.Count(q, `="a\"} or up{x=\""`) != 1 {
+			t.Errorf("not quoted: %s", q)
+		}
+	}
+	for r, averages := range map[Range]int{hour: 0, {Step: time.Hour}: 1} {
+		q := volumeQuery("data", "w1", r)
+		if !strings.Contains(q, `kontiner_volume_used_bytes{job="kontiner",worker="w1",volume="data"}`) || strings.Count(q, "{") != 1 || strings.Count(q, "avg_over_time(") != averages {
+			t.Error(q)
+		}
+	}
+}
+
+func TestVolume(t *testing.T) {
+	t.Parallel()
+	c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[
+			{"metric":{"what":"disk"},"values":[[1200,"0"],[1260,"4096"]]},
+			{"metric":{"what":"cpu"},"values":[[1200,"9"]]}]}}`)
+	})
+	u, err := c.Volume(t.Context(), "data", "w1", hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := show(u.Disk); got != "0 - 4096[]" || u.CPU.Values != nil || u.Memory.Values != nil {
+		t.Errorf("%s, %+v", got, u)
 	}
 }
 
