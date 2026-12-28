@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import CommandForm from '#lib/CommandForm.svelte';
 	import CopyIP from '#lib/CopyIP.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
@@ -7,6 +8,7 @@
 	import { getInstance, getLogs } from '#lib/api.ts';
 	import { follow } from '#lib/logs.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
+	import { mayRun, session } from '#lib/session.svelte.ts';
 	import { instanceStatus } from '#lib/status.ts';
 	import { formatDateTime } from '#lib/time.ts';
 
@@ -67,6 +69,11 @@
 			</dd>
 		</div>
 	</dl>
+{/if}
+
+{#if i && !i.plugin && mayRun(session.user)}
+	<h2 class="mt-6 mb-2 font-semibold">Run a command</h2>
+	{#key `${box}/${instance}`}<CommandForm {box} {instance} />{/key}
 {/if}
 
 {#if !logs.gone}

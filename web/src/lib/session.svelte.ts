@@ -16,6 +16,9 @@ export const mayApply = (u: api.User | null | undefined) => u?.role === 'admin' 
 /** Values of environment variables; the server decides. */
 export const mayReveal = (u: api.User | null | undefined, box: string) => u?.role === 'admin' || (u?.role === 'operator' && box !== 'portal');
 
+/** Commands in an instance that no plugin manages. */
+export const mayRun = (u: api.User | null | undefined) => u?.role === 'admin';
+
 api.onSignedOut(() => (session.user = null));
 
 export async function load() {

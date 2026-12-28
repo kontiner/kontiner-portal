@@ -46,6 +46,7 @@ type InstanceDetail struct {
 	Instance
 	Workload string `json:"workload,omitempty"`
 	CronJob  string `json:"cronJob,omitempty"`
+	Plugin   bool   `json:"plugin,omitempty"` // a plugin manages it
 }
 
 func (s *server) getInstance(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -53,7 +54,7 @@ func (s *server) getInstance(w http.ResponseWriter, r *http.Request, u auth.User
 	if in == nil {
 		return
 	}
-	out := InstanceDetail{Instance: instance(*in)}
+	out := InstanceDetail{Instance: instance(*in), Plugin: ofPlugin(b, in)}
 	if slices.ContainsFunc(b.Workloads, func(wl sdk.Workload) bool { return wl.Name == in.Workload }) {
 		out.Workload = in.Workload
 	} else {

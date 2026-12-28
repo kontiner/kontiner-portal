@@ -320,25 +320,35 @@ func (s *Service) SignOut(ctx context.Context, u User) error {
 	return err
 }
 
-// ChangePassword sets a new password after checking the current one, ends
-// all of the user's sessions, and starts a new one.
-func (s *Service) ChangePassword(ctx context.Context, u User, current, password, address string) (User, Tokens, error) {
-	if len(current) > maxPassword {
-		return User{}, Tokens{}, ErrSignIn
+// CheckPassword checks the password of a signed-in user once more, before
+// something that an open session is not enough for. Failed attempts count like
+// those to sign in.
+func (s *Service) CheckPassword(ctx context.Context, u User, password, address string) error {
+	if len(password) > maxPassword {
+		return ErrSignIn
 	}
 	if wait := s.throttle.start(u.Name, address, s.now()); wait > 0 {
-		return User{}, Tokens{}, ErrTooEarly{wait}
+		return ErrTooEarly{wait}
 	}
 	_, hash, _, err := s.userBy(ctx, "id", u.ID)
 	if err != nil {
-		return User{}, Tokens{}, err
+		return err
 	}
-	if good, err := s.verify(ctx, hash, current); err != nil {
-		return User{}, Tokens{}, err
+	if good, err := s.verify(ctx, hash, password); err != nil {
+		return err
 	} else if !good {
-		return User{}, Tokens{}, ErrSignIn
+		return ErrSignIn
 	}
 	s.throttle.succeeded(u.Name, address)
+	return nil
+}
+
+// ChangePassword sets a new password after checking the current one, ends
+// all of the user's sessions, and starts a new one.
+func (s *Service) ChangePassword(ctx context.Context, u User, current, password, address string) (User, Tokens, error) {
+	if err := s.CheckPassword(ctx, u, current, address); err != nil {
+		return User{}, Tokens{}, err
+	}
 	if current == password {
 		return User{}, Tokens{}, fmt.Errorf("%w: it is the current one", ErrWeakPassword)
 	}

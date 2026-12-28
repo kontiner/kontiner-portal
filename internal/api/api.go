@@ -46,6 +46,7 @@ type Cluster interface {
 	SetImage(ctx context.Context, box, workload, image string, o sdk.PatchOptions) (*sdk.Result, error)
 	PatchWorkload(ctx context.Context, box, workload string, patch any, o sdk.PatchOptions) (*sdk.Result, error)
 	DeleteInstance(ctx context.Context, id string, o sdk.ActionOptions) (*sdk.Result, error)
+	Exec(ctx context.Context, instance string, command []string, o sdk.ExecOptions) (*sdk.ExecResult, error)
 	Rollback(ctx context.Context, box string, toRevision int64, o sdk.ActionOptions) (*sdk.Result, error)
 	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
 }
@@ -115,6 +116,7 @@ func (s *server) routes() []route {
 		{"DELETE /api/boxes/{box}/configs/{config}", operators, s.deleteConfig},
 		{"POST /api/boxes/{box}/configs/{config}/reveal", operators, s.revealKey},
 		{"GET /api/boxes/{box}/instances/{instance}", viewers, s.getInstance},
+		{"POST /api/boxes/{box}/instances/{instance}/command", admins, s.runCommand},
 		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},
 		{"GET /api/boxes/{box}/revisions", viewers, s.history},
 		{"GET /api/boxes/{box}/comparison", viewers, s.compare},
