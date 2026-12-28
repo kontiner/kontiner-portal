@@ -64,6 +64,26 @@ func (c *changingCluster) Scale(_ context.Context, box, workload string, replica
 	return res, nil
 }
 
+// Rollback has no condition on the revision, as in Kontiner.
+func (c *changingCluster) Rollback(_ context.Context, box string, to int64, _ sdk.ActionOptions) (*sdk.Result, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls = append(c.calls, fmt.Sprintf("%s to %d", box, to))
+	if c.race != nil {
+		c.race()
+	}
+	if c.scaleErr != nil {
+		return nil, c.scaleErr
+	}
+	if to == 1 { // forgotten
+		return nil, &sdk.APIError{Status: 404, Code: "not_found", Message: "store: key not found"}
+	}
+	c.revision++
+	res := &sdk.Result{OperationID: fmt.Sprintf("op-%d", c.revision), Box: box, Revision: c.revision, Phase: sdk.PhaseRunning, Changed: true}
+	c.operations[res.OperationID] = res
+	return res, nil
+}
+
 func (c *changingCluster) OperationResult(_ context.Context, id string) (*sdk.Result, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -80,7 +100,7 @@ func (c *changingCluster) OperationResult(_ context.Context, id string) (*sdk.Re
 
 func (c *changingCluster) set(f func()) { c.mu.Lock(); defer c.mu.Unlock(); f() }
 
-// scaled is what the activity log says about scaling, oldest first.
+// scaled is what the activity log says about changes of the cluster, oldest first.
 func scaled(t *testing.T, l audit.Log) []string {
 	t.Helper()
 	entries, err := l.List(t.Context(), 100, 0, "")
@@ -89,7 +109,7 @@ func scaled(t *testing.T, l audit.Log) []string {
 	}
 	var out []string
 	for _, e := range slices.Backward(entries) {
-		if e.Action == "scale" {
+		if e.Action == "scale" || e.Action == "roll back" {
 			if e.Source != "127.0.0.1" || e.At.IsZero() {
 				t.Errorf("entry %+v", e)
 			}
@@ -130,7 +150,7 @@ func TestScale(t *testing.T) {
 		p := newPortal(t, cluster)
 		go Follow(t.Context(), cluster, p.cfg.Log, 5*time.Millisecond)
 		c := p.signIn(who)
-		if got := strings.TrimSpace(p.want(c, "POST", scaleWeb, `{"replicas":3,"revision":4}`, 202)); got != `{"operation":"op-5"}` {
+		if got := strings.TrimSpace(p.want(c, "POST", scaleWeb, `{"replicas":3,"revision":4}`, 202)); got != `{"operation":"op-5","overlapped":false}` {
 			t.Errorf("%s: %s", who, got)
 		}
 		if want := []string{"shop/web 3 if 4"}; !slices.Equal(cluster.calls, want) {
@@ -327,4 +347,104 @@ func TestFollowAfterARestart(t *testing.T) {
 	eventually(t, l, lost...)
 	cluster.set(func() { cluster.operations["op-5"].Phase = sdk.PhaseAborted })
 	eventually(t, l, append(lost, "operator shop/web aborted: replicas 2 -> 3")...)
+}
+
+const rollbackShop = "/api/boxes/shop/rollback"
+
+func TestRollback(t *testing.T) {
+	t.Parallel()
+	for _, who := range []string{"operator", "admin", "shop-operator"} {
+		for phase, result := range map[string]string{sdk.PhaseSucceeded: "succeeded", sdk.PhaseFailed: "failed"} {
+			cluster := newChanging()
+			p := newPortal(t, cluster)
+			go Follow(t.Context(), cluster, p.cfg.Log, 5*time.Millisecond)
+			c := p.signIn(who)
+			if got := strings.TrimSpace(p.want(c, "POST", rollbackShop, `{"to":2,"revision":4}`, 202)); got != `{"operation":"op-5","overlapped":false}` {
+				t.Errorf("%s: %s", who, got)
+			}
+			if want := []string{"shop to 2"}; !slices.Equal(cluster.calls, want) {
+				t.Errorf("%s: the master got %q, want %q", who, cluster.calls, want)
+			}
+			start := who + " shop started: revision 4 to the content of 2"
+			eventually(t, p.cfg.Log, start)
+			cluster.set(func() { cluster.operations["op-5"].Phase = phase })
+			eventually(t, p.cfg.Log, start, who+" shop "+result+": revision 4 to the content of 2")
+		}
+	}
+}
+
+func TestRollbackConflict(t *testing.T) {
+	t.Parallel()
+	cluster := newChanging()
+	p := newPortal(t, cluster)
+	c := p.signIn("operator")
+	if got := code(t, p.want(c, "POST", rollbackShop, `{"to":2,"revision":3}`, 409)); got != "box_changed" {
+		t.Error(got)
+	}
+	if len(cluster.calls) != 0 {
+		t.Errorf("the master got %q", cluster.calls)
+	}
+	// Someone is faster by a moment: Kontiner cannot refuse it, so say so.
+	cluster.set(func() { cluster.race = func() { cluster.revision = 5 } })
+	if got := strings.TrimSpace(p.want(c, "POST", rollbackShop, `{"to":2,"revision":4}`, 202)); got != `{"operation":"op-6","overlapped":true}` {
+		t.Error(got)
+	}
+	eventually(t, p.cfg.Log, "operator shop refused: revision 3 to the content of 2: the Box had changed",
+		"operator shop started: revision 4 to the content of 2 (on top of a change to revision 5 by someone else)")
+}
+
+func TestRollbackNotAllowed(t *testing.T) {
+	t.Parallel()
+	cluster := newChanging()
+	p := newPortal(t, cluster)
+	const body = `{"to":2,"revision":4}`
+	for _, x := range []struct {
+		who, box string
+		status   int
+		code     string
+	}{
+		{"viewer", "shop", 403, "forbidden"}, {"shop-viewer", "shop", 403, "forbidden"}, {"new-admin", "shop", 403, "password_change_required"},
+		{"shop-operator", "billing", 404, "not_found"}, {"operator", "ghost", 404, "not_found"},
+		{"operator", "portal", 403, "forbidden"}, {"operator", "plugin-vault", 403, "plugin_managed"}, {"admin", "plugin-vault", 403, "plugin_managed"},
+	} {
+		if got := code(t, p.want(p.signIn(x.who), "POST", "/api/boxes/"+x.box+"/rollback", body, x.status)); got != x.code {
+			t.Errorf("%s, %s: %s, want %s", x.who, x.box, got, x.code)
+		}
+	}
+	p.want(p.browser(), "POST", rollbackShop, body, 401)
+	c := p.signIn("operator")
+	for _, body := range []string{``, `{}`, `{"to":2}`, `{"revision":4}`, `{"to":0,"revision":4}`, `{"to":-1,"revision":4}`, `{"to":4,"revision":4}`, `{"to":5,"revision":4}`} {
+		p.want(c, "POST", rollbackShop, body, 400)
+	}
+	if len(cluster.calls) != 0 {
+		t.Errorf("the master got %q", cluster.calls)
+	}
+	p.want(p.signIn("admin"), "POST", "/api/boxes/portal/rollback", body, 202)
+}
+
+func TestRollbackRefusedByTheMaster(t *testing.T) {
+	t.Parallel()
+	cluster := newChanging()
+	p := newPortal(t, cluster)
+	c := p.signIn("operator")
+	if got := code(t, p.want(c, "POST", rollbackShop, `{"to":1,"revision":4}`, 404)); got != "no_revision" {
+		t.Error(got)
+	}
+	log := []string{"operator shop refused: revision 4 to the content of 1: no such revision"}
+	for _, x := range []struct {
+		err       error
+		status    int
+		code, log string
+	}{
+		{&sdk.APIError{Status: 409, Code: "conflict", Message: "another operation is in progress for this box"}, 409, "box_busy", "refused: revision 4 to the content of 2: another change was in progress"},
+		{&sdk.APIError{Status: 400, Code: "invalid", Message: "invalid manifest", Problems: []string{"Config app is gone"}}, 400, "invalid", "refused: revision 4 to the content of 2: not valid"},
+		{&sdk.TransportError{Err: errors.New("timeout")}, 502, "result_unknown", "unknown: revision 4 to the content of 2: the master did not answer"},
+	} {
+		cluster.set(func() { cluster.scaleErr = x.err })
+		if got := code(t, p.want(c, "POST", rollbackShop, `{"to":2,"revision":4}`, x.status)); got != x.code {
+			t.Errorf("%v: %s", x.err, got)
+		}
+		log = append(log, "operator shop "+x.log)
+	}
+	eventually(t, p.cfg.Log, log...)
 }

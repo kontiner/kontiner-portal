@@ -49,6 +49,9 @@ func (f fakeCluster) ListNodes(context.Context) ([]sdk.Node, error)        { ret
 func (f fakeCluster) Scale(context.Context, string, string, int, sdk.PatchOptions) (*sdk.Result, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
+func (f fakeCluster) Rollback(context.Context, string, int64, sdk.ActionOptions) (*sdk.Result, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
 func (f fakeCluster) OperationResult(context.Context, string) (*sdk.Result, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }

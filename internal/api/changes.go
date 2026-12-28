@@ -35,6 +35,9 @@ type ScaleRequest struct {
 // Started is the answer to a change that the master has accepted.
 type Started struct {
 	Operation string `json:"operation"` // rolls it out
+	// Overlapped: someone else changed the Box just before, unseen by the
+	// user, and this change came on top. Only a rollback can say so.
+	Overlapped bool `json:"overlapped"`
 }
 
 func (s *server) scale(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -50,14 +53,56 @@ func (s *server) scale(w http.ResponseWriter, r *http.Request, u auth.User) {
 		writeError(w, http.StatusBadRequest, "invalid", fmt.Sprintf("Give the Box's revision, and replicas from 0 to %d.", maxReplicas))
 		return
 	}
-	e := audit.Entry{User: u.Name, Action: "scale", Target: b.Name + "/" + wl.Name, Source: address(r)}
-	change := fmt.Sprintf("replicas %d -> %d", wl.Replicas, *req.Replicas)
+	s.change(w, r, u, b, req.Revision, "scale", b.Name+"/"+wl.Name, fmt.Sprintf("replicas %d -> %d", wl.Replicas, *req.Replicas),
+		func(ctx context.Context) (*sdk.Result, error) {
+			return s.Cluster.Scale(ctx, b.Name, wl.Name, *req.Replicas, sdk.PatchOptions{IfRevision: req.Revision})
+		})
+}
+
+// RollbackRequest is the body of POST /api/boxes/{box}/rollback.
+type RollbackRequest struct {
+	To       int64 `json:"to"`       // the earlier revision to return to
+	Revision int64 `json:"revision"` // as in ScaleRequest
+}
+
+func (s *server) rollback(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b := s.box(w, r, u)
+	if b == nil {
+		return
+	}
+	var req RollbackRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.To < 1 || req.To >= req.Revision {
+		writeError(w, http.StatusBadRequest, "invalid", "Give the Box's revision, and an earlier one to return to.")
+		return
+	}
+	s.change(w, r, u, b, req.Revision, "roll back", b.Name, fmt.Sprintf("revision %d to the content of %d", req.Revision, req.To),
+		func(ctx context.Context) (*sdk.Result, error) {
+			// Kontiner has no condition on the revision for this call. change has
+			// just compared it, and sees afterwards if someone was faster.
+			res, err := s.Cluster.Rollback(ctx, b.Name, req.To, sdk.ActionOptions{})
+			if errors.Is(err, sdk.ErrNotFound) {
+				return nil, errNoRevision
+			}
+			return res, err
+		})
+}
+
+var errNoRevision = errors.New("the Box has no such revision")
+
+// change checks that u may change b, and that b is still at the revision that
+// u saw. Then it asks the master with do, records it, and answers.
+func (s *server) change(w http.ResponseWriter, r *http.Request, u auth.User, b *sdk.Box, revision int64, action, target, change string, do func(context.Context) (*sdk.Result, error)) {
+	record := func(result string) {
+		s.Log.Add(r.Context(), audit.Entry{At: time.Now(), User: u.Name, Action: action, Target: target, Result: result, Source: address(r)})
+	}
 	refuse := func(status int, code, message, why string) {
-		e.At, e.Result = time.Now(), "refused: "+change+": "+why
-		s.Log.Add(r.Context(), e)
+		record("refused: " + change + ": " + why)
 		writeError(w, status, code, message)
 	}
-	const changed = "This Box has changed in the meantime, so your change was not made. Check the number again."
+	const changed = "This Box has changed in the meantime, so your change was not made. Check it again."
 	switch {
 	case pluginBox(b.Name):
 		refuse(http.StatusForbidden, "plugin_managed", "A plugin manages this Box, so it cannot be changed here.", "managed by a plugin")
@@ -65,19 +110,24 @@ func (s *server) scale(w http.ResponseWriter, r *http.Request, u auth.User) {
 	case b.Name == portalBox && !u.Role.AtLeast(auth.Admin):
 		refuse(http.StatusForbidden, "forbidden", "Only an admin may change the portal's own Box.", "the portal's own Box")
 		return
-	case b.Revision != req.Revision: // so the log's old number is right
+	case b.Revision != revision: // so what the log says about before is right
 		refuse(http.StatusConflict, "box_changed", changed, "the Box had changed")
 		return
 	}
 	// Also when the browser goes away: the master may have the request already.
-	res, err := s.Cluster.Scale(context.WithoutCancel(r.Context()), b.Name, wl.Name, *req.Replicas, sdk.PatchOptions{IfRevision: req.Revision})
+	res, err := do(context.WithoutCancel(r.Context()))
 	var down *sdk.TransportError
 	var api *sdk.APIError
 	switch {
 	case err == nil:
-		e.At = time.Now()
-		s.Log.Start(r.Context(), e, res.OperationID, change)
-		writeJSON(w, http.StatusAccepted, Started{res.OperationID})
+		over := res.Revision > revision+1
+		if over {
+			change += fmt.Sprintf(" (on top of a change to revision %d by someone else)", res.Revision-1)
+		}
+		s.Log.Start(r.Context(), audit.Entry{At: time.Now(), User: u.Name, Action: action, Target: target, Source: address(r)}, res.OperationID, change)
+		writeJSON(w, http.StatusAccepted, Started{res.OperationID, over})
+	case errors.Is(err, errNoRevision):
+		refuse(http.StatusNotFound, "no_revision", "Kontiner no longer has this revision.", "no such revision")
 	case errors.Is(err, sdk.ErrPrecondition):
 		refuse(http.StatusConflict, "box_changed", changed, "the Box had changed")
 	case errors.Is(err, sdk.ErrConflict):
@@ -88,19 +138,17 @@ func (s *server) scale(w http.ResponseWriter, r *http.Request, u auth.User) {
 			return
 		}
 		log.Printf("portal: %s %s: %v", r.Method, r.URL.Path, err)
-		message := "The master refused this number."
+		message := "The master refused this change."
 		if len(api.Problems) > 0 {
 			message = "The master refused this: " + strings.Join(api.Problems, "; ")
 		}
 		refuse(http.StatusBadRequest, "invalid", message, "not valid")
 	case errors.As(err, &down):
 		log.Printf("portal: %s %s: %v", r.Method, r.URL.Path, err)
-		e.At, e.Result = time.Now(), "unknown: "+change+": the master did not answer"
-		s.Log.Add(r.Context(), e)
-		writeError(w, http.StatusBadGateway, "result_unknown", "The master did not answer. The change may have been made: check the workload before you try again.")
+		record("unknown: " + change + ": the master did not answer")
+		writeError(w, http.StatusBadGateway, "result_unknown", "The master did not answer. The change may have been made: check before you try again.")
 	default:
-		e.At, e.Result = time.Now(), "failed: "+change+": the master answered with an error"
-		s.Log.Add(r.Context(), e)
+		record("failed: " + change + ": the master answered with an error")
 		clusterError(w, r, err)
 	}
 }
