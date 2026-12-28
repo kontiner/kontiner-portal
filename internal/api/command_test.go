@@ -133,7 +133,7 @@ func TestCommandRefused(t *testing.T) {
 		t.Errorf("the master got %q", cluster.calls)
 	}
 	refused := `admin shop/shop-web-aa refused: "id": wrong password`
-	wantLog(t, commandLog(t, p), `admin shop/shop-agent-dd refused: "id": managed by a plugin`, `admin plugin-vault/plugin-vault-web-aa refused: "id": managed by a plugin`, refused, refused, refused, refused)
+	wantLog(t, commandLog(t, p), `admin shop/shop-agent-dd refused: "id": managed by a plugin`, `admin plugin-vault/plugin-vault-web-aa refused: "id": managed by a plugin`, refused, refused, refused, refused, `admin shop/shop-web-aa refused: "id": too many wrong passwords`)
 	if got := p.want(c, "GET", "/api/boxes/shop/instances/shop-agent-dd", "", 200); !strings.Contains(got, `"plugin":true`) {
 		t.Error(got)
 	}

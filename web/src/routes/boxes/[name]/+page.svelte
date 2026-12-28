@@ -3,6 +3,7 @@
 	import { Button } from 'bits-ui';
 	import BoxTabs from '#lib/BoxTabs.svelte';
 	import ConfigForm from '#lib/ConfigForm.svelte';
+	import DeleteBoxForm from '#lib/DeleteBoxForm.svelte';
 	import Dialog from '#lib/Dialog.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
@@ -11,7 +12,7 @@
 	import UsageCell from '#lib/UsageCell.svelte';
 	import { getBox, getConfigs, getSecrets } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
-	import { mayChange, session } from '#lib/session.svelte.ts';
+	import { mayChange, mayDelete, session } from '#lib/session.svelte.ts';
 	import { boxStatus, lastRunStatus, volumeStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
@@ -40,9 +41,10 @@
 	const readOnly = $derived(configs.data?.some((c) => c.version === '') ?? true);
 	let adding = $state(false);
 	let opened = $state(0);
+	let deleting = $state(false);
 	$effect(() => {
 		void name;
-		adding = false;
+		adding = deleting = false;
 	});
 
 	const b = $derived(box.data);
@@ -55,9 +57,17 @@
 	<h1 class="text-xl font-semibold break-all">{name}</h1>
 	<div class="ml-auto flex flex-wrap gap-3">
 		{#if mayChange(session.user, name)}<Button.Root href="/apply?box={name}" class={button}>Apply manifest</Button.Root>{/if}
+		{#if b && mayDelete(session.user, name)}<Button.Root onclick={() => { opened++; deleting = true; }} class={button}>Delete Box</Button.Root>{/if}
 		<Button.Root onclick={() => box.load()} class={button}>Refresh</Button.Root>
 	</div>
 </div>
+
+<!-- Outside of what shows the Box, because it also tells how the delete ends. -->
+<Dialog bind:open={deleting} title="Delete the Box {name}">
+	{#key opened}
+		<DeleteBoxForm {name} onchange={() => box.load()} onclose={() => (deleting = false)} />
+	{/key}
+</Dialog>
 
 <BoxTabs box={name} />
 
