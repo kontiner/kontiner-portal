@@ -100,21 +100,14 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request, u auth.User)
 	record := func(result string) {
 		s.Log.Add(r.Context(), audit.Entry{At: time.Now(), User: u.Name, Action: "run command", Target: b.Name + "/" + in.ID, Result: result, Source: address(r)})
 	}
-	refuse := func(status int, code, message, why string) {
-		record("refused: " + program + ": " + why)
-		writeError(w, status, code, message)
-	}
-	if ofPlugin(b, in) {
-		refuse(http.StatusForbidden, "plugin_managed", "A plugin manages this instance, so no command can run in it from here.", "managed by a plugin")
-		return
-	}
-	switch err := s.Auth.CheckPassword(r.Context(), u, req.Password, address(r)); {
-	case errors.Is(err, auth.ErrSignIn):
-		// 403, as in changePassword.
-		refuse(http.StatusForbidden, "wrong_password", "The password is wrong.", "wrong password")
-		return
-	case err != nil:
+	no, err := s.mayRun(r, u, b, in, req.Password)
+	if err != nil {
 		sessionError(w, r, err)
+		return
+	}
+	if no != nil {
+		record("refused: " + program + ": " + no.why)
+		writeError(w, no.status, no.code, no.message)
 		return
 	}
 
@@ -128,39 +121,62 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request, u auth.User)
 	// Also when the browser goes away: the command goes on, and the log says
 	// how it ended.
 	var res *sdk.ExecResult
-	var err error
 	w = keepAlive(w, func() {
 		res, err = s.Cluster.Exec(context.WithoutCancel(r.Context()), in.ID, req.Command, sdk.ExecOptions{Timeout: limit})
 	})
+	if err != nil {
+		what, no := notRun(r, err)
+		record(what + ": " + program + ": " + no.why)
+		writeError(w, no.status, no.code, no.message)
+		return
+	}
+	result := fmt.Sprintf("ended: %s: exit code %d", program, res.ExitCode)
+	if res.TimedOut {
+		result = fmt.Sprintf("stopped after %d s: %s", req.Seconds, program)
+	}
+	record(result)
+	writeJSON(w, http.StatusOK, CommandResult{ExitCode: res.ExitCode, Stdout: string(res.Stdout), Stderr: string(res.Stderr), Truncated: res.Truncated, TimedOut: res.TimedOut})
+}
+
+// mayRun says why u may not run anything in the instance, or nil. The route
+// has checked the role.
+func (s *server) mayRun(r *http.Request, u auth.User, b *sdk.Box, in *sdk.Instance, password string) (*refusal, error) {
+	if ofPlugin(b, in) {
+		return &refusal{http.StatusForbidden, "plugin_managed", "A plugin manages this instance, so no command can run in it from here.", "managed by a plugin"}, nil
+	}
+	err := s.Auth.CheckPassword(r.Context(), u, password, address(r))
+	if errors.Is(err, auth.ErrSignIn) {
+		// 403, as in changePassword.
+		return &refusal{http.StatusForbidden, "wrong_password", "The password is wrong.", "wrong password"}, nil
+	}
+	return nil, err
+}
+
+// notRun explains an error of the master about a command, and says for the
+// activity log whether the command was refused, failed, or may have run.
+func notRun(r *http.Request, err error) (what string, no *refusal) {
 	var down *sdk.TransportError
 	var api *sdk.APIError
 	switch {
-	case err == nil:
-		result := fmt.Sprintf("ended: %s: exit code %d", program, res.ExitCode)
-		if res.TimedOut {
-			result = fmt.Sprintf("stopped after %d s: %s", req.Seconds, program)
-		}
-		record(result)
-		writeJSON(w, http.StatusOK, CommandResult{ExitCode: res.ExitCode, Stdout: string(res.Stdout), Stderr: string(res.Stderr), Truncated: res.Truncated, TimedOut: res.TimedOut})
 	case errors.Is(err, sdk.ErrNotFound):
-		refuse(http.StatusNotFound, "no_instance", "This instance no longer exists. It may have been replaced.", "no such instance")
+		return "refused", &refusal{http.StatusNotFound, "no_instance", "This instance no longer exists. It may have been replaced.", "no such instance"}
 	case errors.Is(err, sdk.ErrIncompatible):
-		refuse(http.StatusBadGateway, "cluster_too_old", "Kontiner on the node of this instance is too old to run commands. Upgrade it first.", "Kontiner is too old")
+		return "refused", &refusal{http.StatusBadGateway, "cluster_too_old", "Kontiner on the node of this instance is too old to run commands. Upgrade it first.", "Kontiner is too old"}
 	case errors.Is(err, sdk.ErrInvalid):
-		refuse(http.StatusBadRequest, "invalid", "The master refused this command.", "not valid")
+		return "refused", &refusal{http.StatusBadRequest, "invalid", "The master refused this command.", "not valid"}
 	case errors.Is(err, sdk.ErrConflict) && errors.As(err, &api):
 		// The words can quote the command, so only the user gets them.
-		refuse(http.StatusConflict, "not_run", "The command could not run: "+api.Message, "it could not run")
+		return "refused", &refusal{http.StatusConflict, "not_run", "The command could not run: " + api.Message, "it could not run"}
+	case errors.As(err, &api) && api.Status == http.StatusServiceUnavailable && strings.Contains(api.Message, "too many exec sessions"):
+		return "refused", &refusal{http.StatusBadGateway, "too_many_terminals", "Too many terminals are open in the cluster. Close one, or try again later.", "too many terminals"}
 	case errors.As(err, &api) && api.Status == http.StatusServiceUnavailable:
-		refuse(http.StatusBadGateway, "node_down", "The node of this instance does not answer, so the command did not run.", "the node did not answer")
+		return "refused", &refusal{http.StatusBadGateway, "node_down", "The node of this instance does not answer, so the command did not run.", "the node did not answer"}
 	case errors.As(err, &down), errors.As(err, &api) && api.Status > http.StatusInternalServerError:
 		log.Printf("portal: %s %s: no answer about a command", r.Method, r.URL.Path)
-		record("unknown: " + program + ": no answer")
-		writeError(w, http.StatusBadGateway, "result_unknown", "There was no answer. The command may have run: check before you try again.")
-	default:
-		record("failed: " + program + ": the master answered with an error")
-		clusterError(w, r, err)
+		return "unknown", &refusal{http.StatusBadGateway, "result_unknown", "There was no answer. The command may have run: check before you try again.", "no answer"}
 	}
+	log.Printf("portal: %s %s: %v", r.Method, r.URL.Path, err)
+	return "failed", &refusal{http.StatusBadGateway, "cluster_error", "The Kontiner master answered with an error. The portal's log has the details.", "the master answered with an error"}
 }
 
 // aliveEvery is how often a long answer shows that it is still coming.

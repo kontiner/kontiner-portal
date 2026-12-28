@@ -78,8 +78,7 @@ func sessionError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.As(err, &early):
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(early.Wait.Seconds()))))
-		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "Too many failed attempts. "+
-			"Try again in "+strconv.Itoa(int(math.Ceil(early.Wait.Seconds())))+" s.")
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts", tooEarly(early))
 	case errors.Is(err, auth.ErrSignIn):
 		writeError(w, http.StatusUnauthorized, "wrong_password", "Wrong user name or password.")
 	case errors.Is(err, auth.ErrNoSession):
@@ -91,6 +90,10 @@ func sessionError(w http.ResponseWriter, r *http.Request, err error) {
 		log.Printf("portal: %s %s: %v", r.Method, r.URL.Path, err)
 		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong. The portal's log has the details.")
 	}
+}
+
+func tooEarly(e auth.ErrTooEarly) string {
+	return "Too many failed attempts. Try again in " + strconv.Itoa(int(math.Ceil(e.Wait.Seconds()))) + " s."
 }
 
 func setTokens(w http.ResponseWriter, t auth.Tokens) {

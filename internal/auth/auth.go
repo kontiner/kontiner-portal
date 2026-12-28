@@ -276,6 +276,12 @@ func (s *Service) sessionUser(ctx context.Context, session string) (User, error)
 	return u, err
 }
 
+// Current returns the user as they are now, or ErrNoSession when the session
+// that u signed in with has ended.
+func (s *Service) Current(ctx context.Context, u User) (User, error) {
+	return s.sessionUser(ctx, u.session)
+}
+
 // Refresh exchanges a refresh token for new tokens. Each token works once;
 // one that is used again later was copied, and ends the session.
 func (s *Service) Refresh(ctx context.Context, refresh string) (User, Tokens, error) {

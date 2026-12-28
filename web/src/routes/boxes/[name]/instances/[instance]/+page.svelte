@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import CommandForm from '#lib/CommandForm.svelte';
+	import Terminal from '#lib/Terminal.svelte';
 	import CopyIP from '#lib/CopyIP.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
@@ -73,7 +74,11 @@
 
 {#if i && !i.plugin && mayRun(session.user)}
 	<h2 class="mt-6 mb-2 font-semibold">Run a command</h2>
-	{#key `${box}/${instance}`}<CommandForm {box} {instance} />{/key}
+	{#key `${box}/${instance}`}
+		<CommandForm {box} {instance} />
+		<h2 class="mt-6 mb-2 font-semibold">Terminal</h2>
+		<Terminal {box} {instance} />
+	{/key}
 {/if}
 
 {#if !logs.gone}
