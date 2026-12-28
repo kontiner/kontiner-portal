@@ -31,6 +31,8 @@ func (s *server) guard(r route) http.HandlerFunc {
 			limit = maxManifestBody
 		} else if strings.HasPrefix(r.pattern, "POST /api/boxes/{box}/configs/") {
 			limit = maxConfigBody
+		} else if strings.HasSuffix(r.pattern, "/command") {
+			limit = maxCommandBody
 		}
 		req.Body = http.MaxBytesReader(w, req.Body, limit)
 		if r.access == anyone {

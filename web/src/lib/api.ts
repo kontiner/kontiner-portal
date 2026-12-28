@@ -125,6 +125,8 @@ export interface Instance {
 export interface InstanceDetail extends Instance {
 	workload?: string;
 	cronJob?: string;
+	/** A plugin manages it. */
+	plugin?: boolean;
 }
 
 /** A Secret; its values never leave Kontiner. */
@@ -257,7 +259,8 @@ async function send<T>(method: string, path: string, body?: unknown, signal?: Ab
 	}
 	if (res.status === 204) return undefined as T;
 	const answer = await res.json().catch(() => null);
-	if (!res.ok || answer === null) {
+	// A slow answer has begun with status 200 before the server knew of an error.
+	if (!res.ok || answer === null || answer.error) {
 		throw new ApiError(
 			answer?.error?.code ?? 'unknown',
 			answer?.error?.message ?? `The portal answered with status ${res.status}.`
@@ -413,6 +416,20 @@ export const setConfig = (box: string, name: string, edits: { set: Record<string
 	call<ConfigSaved>('POST', configOf(box, name), { ...edits, version });
 
 export const deleteConfig = (box: string, name: string, version: string) => call<ConfigSaved>('DELETE', configOf(box, name), { version });
+
+export interface CommandResult {
+	exitCode: number;
+	stdout: string;
+	stderr: string;
+	/** Kontiner left some output out. */
+	truncated: boolean;
+	/** It was stopped at its time limit. */
+	timedOut: boolean;
+}
+
+/** Runs a program with its arguments in an instance; no shell reads them. The password is the user's own. */
+export const runCommand = (box: string, instance: string, command: string[], seconds: number, password: string) =>
+	call<CommandResult>('POST', `/api/boxes/${encodeURIComponent(box)}/instances/${encodeURIComponent(instance)}/command`, { command, seconds, password });
 
 /** Deletes one instance; Kontiner puts a new one in its place. The operation is '' when a change in progress does it. */
 export const deleteInstance = (box: string, workload: string, id: string) =>
