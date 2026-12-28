@@ -63,6 +63,11 @@ func (s *server) routes() []route {
 		{"DELETE /api/session", signedIn, s.signOut},
 		{"POST /api/password", signedIn, s.changePassword},
 		{"GET /api/boxes", viewers, s.listBoxes},
+		{"GET /api/users", admins, s.listUsers},
+		{"POST /api/users", admins, s.addUser},
+		{"PUT /api/users/{name}", admins, s.changeUser},
+		{"DELETE /api/users/{name}", admins, s.deleteUser},
+		{"POST /api/users/{name}/password", admins, s.resetPassword},
 	}
 }
 

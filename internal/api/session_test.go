@@ -54,7 +54,7 @@ var seed = sync.OnceValues(func() (fs.FS, error) {
 		{"shop-viewer", auth.Viewer, []string{"shop"}, false}, {"shop-operator", auth.Operator, []string{"shop", "gone"}, false},
 		{"no-boxes", auth.Viewer, []string{}, false}, {"new-admin", auth.Admin, nil, true},
 	} {
-		if err := users.CreateUser(context.Background(), u.name, password, u.role, u.boxes, u.mustChange); err != nil {
+		if err := users.CreateUser(context.Background(), u.name, password, auth.Access{Role: u.role, Boxes: u.boxes}, u.mustChange); err != nil {
 			return nil, err
 		}
 	}
@@ -150,6 +150,12 @@ var routeAccess = map[string][]string{
 	"DELETE /api/session":       {"new-admin", "viewer", "operator", "admin"},
 	"POST /api/password":        {"new-admin", "viewer", "operator", "admin"},
 	"GET /api/boxes":            {"viewer", "operator", "admin"},
+
+	"GET /api/users":                  {"admin"},
+	"POST /api/users":                 {"admin"},
+	"PUT /api/users/{name}":           {"admin"},
+	"DELETE /api/users/{name}":        {"admin"},
+	"POST /api/users/{name}/password": {"admin"},
 }
 
 func TestEveryRouteWithEveryRole(t *testing.T) {
@@ -167,7 +173,7 @@ func TestEveryRouteWithEveryRole(t *testing.T) {
 			t.Errorf("routeAccess has %q, which is not a route", pattern)
 			continue
 		}
-		method, path, _ := strings.Cut(pattern, " ")
+		method, path, _ := strings.Cut(strings.ReplaceAll(pattern, "{name}", "ghost"), " ")
 		for _, who := range []string{"nobody", "new-admin", "viewer", "operator", "admin"} {
 			c := p.browser()
 			if who != "nobody" {

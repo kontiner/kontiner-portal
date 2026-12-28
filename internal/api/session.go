@@ -96,7 +96,11 @@ func setCookie(w http.ResponseWriter, name, value, path string, life time.Durati
 }
 
 func (s *server) record(r *http.Request, user, action, result string) {
-	s.Log.Add(r.Context(), audit.Entry{At: time.Now(), User: user, Action: action, Result: result, Source: address(r)})
+	s.recordOn(r, user, action, "", result)
+}
+
+func (s *server) recordOn(r *http.Request, user, action, target, result string) {
+	s.Log.Add(r.Context(), audit.Entry{At: time.Now(), User: user, Action: action, Target: target, Result: result, Source: address(r)})
 }
 
 func address(r *http.Request) string {

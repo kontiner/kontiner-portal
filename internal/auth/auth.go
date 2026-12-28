@@ -14,7 +14,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -96,8 +95,7 @@ type Service struct {
 	key      []byte
 	now      func() time.Time
 	throttle throttle
-	hashing  chan struct{} // bounds the memory used by Argon2id
-	unknown  string        // a hash to check when the user does not exist
+	unknown  string // a hash to check when the user does not exist
 }
 
 // New prepares the service with the signing key in dir. now is nil outside
@@ -110,7 +108,7 @@ func New(db *sql.DB, dir string, now func() time.Time) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{db: db, dir: dir, key: key, now: now, hashing: make(chan struct{}, 2), unknown: hashPassword(rand.Text())}, nil
+	return &Service{db: db, dir: dir, key: key, now: now, unknown: hashPassword(rand.Text())}, nil
 }
 
 func signingKey(path string) ([]byte, error) {
@@ -149,37 +147,7 @@ func (s *Service) FirstAdmin(ctx context.Context) (string, error) {
 	if err := os.WriteFile(path, []byte(password+"\n"), 0o600); err != nil {
 		return "", err
 	}
-	return path, s.CreateUser(ctx, "admin", password, Admin, nil, true)
-}
-
-var userName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
-
-// CreateUser adds a user. boxes nil means every Box; an admin cannot be
-// limited. mustChange asks for a new password at the first sign-in.
-func (s *Service) CreateUser(ctx context.Context, name, password string, role Role, boxes []string, mustChange bool) error {
-	if !userName.MatchString(name) {
-		return errors.New("a user name has 1 to 63 of a-z, 0-9, '.', '_', and '-', and starts with a letter or digit")
-	}
-	if ranks[role] == 0 {
-		return fmt.Errorf("unknown role %q", role)
-	}
-	if role == Admin && boxes != nil {
-		return errors.New("an admin cannot be limited to Boxes")
-	}
-	if err := CheckNewPassword(name, password); err != nil {
-		return err
-	}
-	var limit any
-	if boxes != nil {
-		b, err := json.Marshal(boxes)
-		if err != nil {
-			return err
-		}
-		limit = string(b)
-	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO users (name, password_hash, role, boxes, must_change, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		name, hashPassword(password), role, limit, mustChange, s.now().Unix())
-	return err
+	return path, s.CreateUser(ctx, "admin", password, Access{Role: Admin}, true)
 }
 
 // SignIn checks a name and password and starts a session. address is the
@@ -211,8 +179,8 @@ func (s *Service) SignIn(ctx context.Context, name, password, address string) (U
 
 func (s *Service) verify(ctx context.Context, hash, password string) (bool, error) {
 	select {
-	case s.hashing <- struct{}{}:
-		defer func() { <-s.hashing }()
+	case hashing <- struct{}{}:
+		defer func() { <-hashing }()
 		return verifyPassword(hash, password), nil
 	case <-ctx.Done():
 		return false, ctx.Err()
@@ -231,7 +199,7 @@ func (s *Service) userBy(ctx context.Context, column string, value any) (u User,
 	return u, hash, disabled, err
 }
 
-func scanUser(row *sql.Row, more ...any) (User, error) {
+func scanUser(row interface{ Scan(...any) error }, more ...any) (User, error) {
 	var u User
 	var boxes sql.NullString
 	if err := row.Scan(append([]any{&u.ID, &u.Name, &u.Role, &boxes, &u.MustChangePassword}, more...)...); err != nil {
@@ -412,19 +380,4 @@ func (s *Service) setPassword(ctx context.Context, u *User, password string, mus
 		}
 	}
 	return t, nil
-}
-
-// ResetPassword gives a user a random password, to be changed at the next
-// sign-in, and ends their sessions.
-func (s *Service) ResetPassword(ctx context.Context, name string) (string, error) {
-	u, _, _, err := s.userBy(ctx, "name", name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("no user %q", name)
-	}
-	if err != nil {
-		return "", err
-	}
-	password := rand.Text()
-	_, err = s.setPassword(ctx, &u, password, true)
-	return password, err
 }

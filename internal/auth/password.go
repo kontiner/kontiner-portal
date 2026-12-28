@@ -74,7 +74,13 @@ func CheckNewPassword(user, password string) error {
 	return nil
 }
 
+// hashing bounds how many hashes are computed at once in the process: each
+// takes 64 MiB.
+var hashing = make(chan struct{}, 2)
+
 func hashPassword(password string) string {
+	hashing <- struct{}{}
+	defer func() { <-hashing }()
 	salt := make([]byte, argonSaltLen)
 	rand.Read(salt) // never fails
 	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
@@ -83,7 +89,7 @@ func hashPassword(password string) string {
 }
 
 // verifyPassword checks password against a hash with the parameters in it,
-// so that they can be raised later.
+// so that they can be raised later. The caller holds a place in hashing.
 func verifyPassword(hash, password string) bool {
 	parts := strings.Split(hash, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {

@@ -33,7 +33,7 @@ func TestRunRefusesBadOptions(t *testing.T) {
 		"loopback":     append(slices.Clone(master), "x", "--listen", "0.0.0.0:0"),
 		"no such file": append(slices.Clone(master), t.TempDir()),
 		"usage":        {"--data", dir, "reset-password"},
-		"no user":      {"--data", dir, "reset-password", "ghost"},
+		"no such user": {"--data", dir, "reset-password", "ghost"},
 	} {
 		if err := run(context.Background(), args, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("run(%q) = %v, want an error with %q", args, err, want)

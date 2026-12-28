@@ -41,7 +41,7 @@ func newEnv(t *testing.T) *env {
 
 func (e *env) user(name string, role Role, boxes []string) {
 	e.t.Helper()
-	if err := e.CreateUser(e.ctx, name, good, role, boxes, false); err != nil {
+	if err := e.CreateUser(e.ctx, name, good, Access{role, boxes}, false); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -120,23 +120,6 @@ func TestFirstAdmin(t *testing.T) {
 	for _, f := range []string{"portal.db", "signing.key"} {
 		if st, err := os.Stat(filepath.Join(e.dir, f)); err != nil || st.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %v %v", f, st, err)
-		}
-	}
-}
-
-func TestCreateUserRefuses(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	e.user("nadia", Viewer, nil)
-	for name, err := range map[string]error{
-		"duplicate":     e.CreateUser(e.ctx, "nadia", good, Viewer, nil, false),
-		"name":          e.CreateUser(e.ctx, "Nadia S", good, Viewer, nil, false),
-		"role":          e.CreateUser(e.ctx, "a", good, "root", nil, false),
-		"limited admin": e.CreateUser(e.ctx, "b", good, Admin, []string{"shop"}, false),
-		"password":      e.CreateUser(e.ctx, "c", "password1234", Viewer, nil, false),
-	} {
-		if err == nil {
-			t.Errorf("%s: accepted", name)
 		}
 	}
 }
