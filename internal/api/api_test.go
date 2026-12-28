@@ -46,6 +46,12 @@ func (f fakeCluster) ListServices(context.Context) ([]sdk.Service, error)  { ret
 func (f fakeCluster) ListIngresses(context.Context) ([]sdk.Ingress, error) { return nil, f.err }
 func (f fakeCluster) ListVolumes(context.Context) ([]sdk.Volume, error)    { return nil, f.err }
 func (f fakeCluster) ListNodes(context.Context) ([]sdk.Node, error)        { return f.nodes, f.err }
+func (f fakeCluster) Scale(context.Context, string, string, int, sdk.PatchOptions) (*sdk.Result, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+func (f fakeCluster) OperationResult(context.Context, string) (*sdk.Result, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
 func (f fakeCluster) GetBox(context.Context, string) (*sdk.Box, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }

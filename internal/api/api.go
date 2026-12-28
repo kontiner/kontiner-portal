@@ -34,6 +34,8 @@ type Cluster interface {
 	ListIngresses(ctx context.Context) ([]sdk.Ingress, error)
 	ListVolumes(ctx context.Context) ([]sdk.Volume, error)
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
+	Scale(ctx context.Context, box, workload string, replicas int, o sdk.PatchOptions) (*sdk.Result, error)
+	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
 }
 
 // Config is what the handler needs.
@@ -77,6 +79,8 @@ func (s *server) routes() []route {
 		{"GET /api/boxes", viewers, s.listBoxes},
 		{"GET /api/boxes/{box}", viewers, s.getBox},
 		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
+		{"POST /api/boxes/{box}/workloads/{workload}/scale", operators, s.scale},
+		{"GET /api/boxes/{box}/operations/{operation}", operators, s.operation},
 		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},
 		{"GET /api/boxes/{box}/revisions", viewers, s.history},
 		{"GET /api/boxes/{box}/comparison", viewers, s.compare},

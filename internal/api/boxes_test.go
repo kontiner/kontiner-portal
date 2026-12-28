@@ -122,7 +122,7 @@ func TestEmptyBox(t *testing.T) {
 func TestWorkloadForEveryRole(t *testing.T) {
 	t.Parallel()
 	p := newPortal(t, &detailCluster{})
-	want := `{"name":"web","image":"registry.example/web:2","replicas":2,"instances":2,"ready":1,"cpu":{"used":0.25,"partial":true,"requested":0.2},"memory":{"used":67108864,"partial":true,"requested":134217728,"limit":134217728},"box":"shop","revision":4,"items":[` +
+	want := `{"name":"web","image":"registry.example/web:2","replicas":2,"instances":2,"ready":1,"cpu":{"used":0.25,"partial":true,"requested":0.2},"memory":{"used":67108864,"partial":true,"requested":134217728,"limit":134217728},"box":"shop","revision":4,"plugin":false,"items":[` +
 		`{"id":"a","node":"w1","phase":"Running","ready":true,"stopping":false,"revision":4,"reason":"","cpuCores":0.25,"memoryBytes":67108864,"reportedAt":"2026-12-28T01:02:03Z"},` +
 		`{"id":"b","node":"w2","phase":"Failed","ready":false,"stopping":false,"revision":4,"reason":"exit code 1","reportedAt":"2026-12-28T01:02:03Z"},` +
 		`{"id":"idle","node":"w2","phase":"Running","ready":true,"stopping":true,"revision":4,"reason":"","cpuCores":0,"memoryBytes":0,"reportedAt":"2026-12-28T01:02:03Z"},` +
