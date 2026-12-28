@@ -94,7 +94,18 @@ type Series struct {
 // workload of a Box, or of all of them when workload is empty. CronJob runs are
 // left out.
 func (p *Client) Usage(ctx context.Context, box, workload string, r Range) (cpu, memory Series, err error) {
-	form := url.Values{"query": {usageQuery(box, workload, r)}, "start": {unix(r.Start)}, "end": {unix(r.End)},
+	return p.ask(ctx, usageQuery(box, workload, r), r)
+}
+
+// Instance returns the same of one instance of a Box, which can be of a CronJob.
+// There is no value for the time that it did not run or did not report.
+func (p *Client) Instance(ctx context.Context, box, id string, r Range) (cpu, memory Series, err error) {
+	return p.ask(ctx, instanceQuery(box, id, r), r)
+}
+
+// ask runs a query for series that have the label what, see usageQuery.
+func (p *Client) ask(ctx context.Context, query string, r Range) (cpu, memory Series, err error) {
+	form := url.Values{"query": {query}, "start": {unix(r.Start)}, "end": {unix(r.End)},
 		"step": {strconv.FormatFloat(r.Step.Seconds(), 'f', -1, 64)}, "timeout": {timeout.String()}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.query, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -167,17 +178,6 @@ func (s *sample) UnmarshalJSON(b []byte) error {
 // use of the CPU and of the memory, and how many running instances are
 // missing from each.
 func usageQuery(box, workload string, r Range) string {
-	over := func(function, query string) string {
-		if !r.Averaged() {
-			return query
-		}
-		// One moment would hide what happened between two values.
-		every := max(Resolution, r.Step/60)
-		return fmt.Sprintf("%s((%s)[%ds:%ds])", function, query, int(r.Step.Seconds()), int(every.Seconds()))
-	}
-	// Only what the master itself reports: an application that Prometheus
-	// scrapes too can give its own metrics any name and Box.
-	job := `job="kontiner"`
 	of := job + `,box=` + strconv.Quote(box)
 	existed := `kontiner_box_revision{` + of + `,state="desired"}`
 	if workload != "" {
@@ -186,22 +186,52 @@ func usageQuery(box, workload string, r Range) string {
 	}
 	// The workloads that the Box had at the time, without its CronJobs.
 	had := ` and on (workload) kontiner_workload_replicas{` + of + `,state="desired"}`
-	// The master repeats the last use of an instance whose worker is
-	// silent. After a minute it does not count as known.
-	heartbeat := `kontiner_worker_last_heartbeat_timestamp_seconds{` + job + `}`
-	reporting := `(kontiner_instance_info{` + of + `} and on (worker) (timestamp(` + heartbeat + `) - ` + heartbeat + ` <= 60))`
+	reporting := reporting(of)
 	running := `(kontiner_instance_info{` + of + `,phase=~"Running|Ready"}` + had + `)`
 	var parts []string
-	for _, m := range []struct{ what, metric string }{{"cpu", "kontiner_instance_cpu_cores"}, {"memory", "kontiner_instance_memory_bytes"}} {
+	for _, m := range instanceMetrics {
 		known := `max by (instance_id) (` + m.metric + `{` + of + `}` + had + ` and on (instance_id) ` + reporting + `)`
 		// Nothing runs: 0, if the master was there to say so and
 		// the Box or the workload existed.
 		none := `(0 * max(` + existed + `) unless count(` + running + `))`
 		parts = append(parts,
-			label(over("avg_over_time", `sum(`+known+`) or `+none), m.what),
-			label(over("max_over_time", `count(`+running+` unless on (instance_id) `+known+`)`), m.what+" missing"))
+			label(over(r, "avg_over_time", `sum(`+known+`) or `+none), m.what),
+			label(over(r, "max_over_time", `count(`+running+` unless on (instance_id) `+known+`)`), m.what+" missing"))
 	}
 	return strings.Join(parts, " or ")
+}
+
+func instanceQuery(box, id string, r Range) string {
+	of := job + `,box=` + strconv.Quote(box) + `,instance_id=` + strconv.Quote(id)
+	var parts []string
+	for _, m := range instanceMetrics {
+		parts = append(parts, label(over(r, "avg_over_time", `max(`+m.metric+`{`+of+`} and on (instance_id) `+reporting(of)+`)`), m.what))
+	}
+	return strings.Join(parts, " or ")
+}
+
+// job selects only what the master itself reports: an application that
+// Prometheus scrapes too can give its own metrics any name and Box.
+const job = `job="kontiner"`
+
+var instanceMetrics = []struct{ what, metric string }{{"cpu", "kontiner_instance_cpu_cores"}, {"memory", "kontiner_instance_memory_bytes"}}
+
+// reporting are the instances with the labels of whose worker reports. The
+// master repeats the last use of an instance whose worker is silent. After a
+// minute it does not count as known.
+func reporting(of string) string {
+	const heartbeat = `kontiner_worker_last_heartbeat_timestamp_seconds{` + job + `}`
+	return `(kontiner_instance_info{` + of + `} and on (worker) (timestamp(` + heartbeat + `) - ` + heartbeat + ` <= 60))`
+}
+
+// over applies function to all of each Step, if the Range is averaged: one
+// moment would hide what happened between two values.
+func over(r Range, function, query string) string {
+	if !r.Averaged() {
+		return query
+	}
+	every := max(Resolution, r.Step/60)
+	return fmt.Sprintf("%s((%s)[%ds:%ds])", function, query, int(r.Step.Seconds()), int(every.Seconds()))
 }
 
 func label(query, what string) string {
