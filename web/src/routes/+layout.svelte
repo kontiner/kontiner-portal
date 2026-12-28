@@ -8,9 +8,9 @@
 	import type { LayoutProps } from './$types';
 
 	const pages = [
-		{ path: '/', name: 'Boxes' },
-		{ path: '/users', name: 'Users' },
-		{ path: '/activity', name: 'Activity' }
+		{ path: '/', name: 'Boxes', admin: false },
+		{ path: '/users', name: 'Users', admin: true },
+		{ path: '/activity', name: 'Activity', admin: true }
 	];
 
 	let { children }: LayoutProps = $props();
@@ -33,9 +33,9 @@
 		<div class="mx-auto flex max-w-6xl items-center gap-2 px-4 py-3">
 			<img src="/favicon.svg" alt="" class="size-6" />
 			<span class="font-semibold">Kontiner Portal</span>
-			{#if session.user?.role === 'admin' && !session.user.mustChangePassword}
+			{#if session.user && !session.user.mustChangePassword}
 				<nav class="ml-4 flex gap-4 text-sm">
-					{#each pages as p (p.path)}
+					{#each pages.filter((p) => !p.admin || session.user?.role === 'admin') as p (p.path)}
 						<a
 							href={p.path}
 							aria-current={page.url.pathname === p.path ? 'page' : undefined}

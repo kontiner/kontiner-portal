@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -144,12 +145,14 @@ func (p *portal) signIn(name string) *http.Client {
 // routeAccess is every route and who may call it. A new route must be added
 // here.
 var routeAccess = map[string][]string{
-	"POST /api/session":         {"nobody", "new-admin", "viewer", "operator", "admin"},
-	"POST /api/session/refresh": {"nobody", "new-admin", "viewer", "operator", "admin"},
-	"GET /api/session":          {"new-admin", "viewer", "operator", "admin"},
-	"DELETE /api/session":       {"new-admin", "viewer", "operator", "admin"},
-	"POST /api/password":        {"new-admin", "viewer", "operator", "admin"},
-	"GET /api/boxes":            {"viewer", "operator", "admin"},
+	"POST /api/session":                         {"nobody", "new-admin", "viewer", "operator", "admin"},
+	"POST /api/session/refresh":                 {"nobody", "new-admin", "viewer", "operator", "admin"},
+	"GET /api/session":                          {"new-admin", "viewer", "operator", "admin"},
+	"DELETE /api/session":                       {"new-admin", "viewer", "operator", "admin"},
+	"POST /api/password":                        {"new-admin", "viewer", "operator", "admin"},
+	"GET /api/boxes":                            {"viewer", "operator", "admin"},
+	"GET /api/boxes/{box}":                      {"viewer", "operator", "admin"},
+	"GET /api/boxes/{box}/workloads/{workload}": {"viewer", "operator", "admin"},
 
 	"GET /api/users":                  {"admin"},
 	"POST /api/users":                 {"admin"},
@@ -158,6 +161,8 @@ var routeAccess = map[string][]string{
 	"POST /api/users/{name}/password": {"admin"},
 	"GET /api/activity":               {"admin"},
 }
+
+var pathParam = regexp.MustCompile(`\{[a-z]+\}`)
 
 func TestEveryRouteWithEveryRole(t *testing.T) {
 	t.Parallel()
@@ -174,7 +179,7 @@ func TestEveryRouteWithEveryRole(t *testing.T) {
 			t.Errorf("routeAccess has %q, which is not a route", pattern)
 			continue
 		}
-		method, path, _ := strings.Cut(strings.ReplaceAll(pattern, "{name}", "ghost"), " ")
+		method, path, _ := strings.Cut(pathParam.ReplaceAllString(pattern, "ghost"), " ")
 		for _, who := range []string{"nobody", "new-admin", "viewer", "operator", "admin"} {
 			c := p.browser()
 			if who != "nobody" {

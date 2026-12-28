@@ -11,6 +11,40 @@ export interface Box {
 	updatedAt: string;
 }
 
+/** One row of a Box's workloads. */
+export interface Workload {
+	name: string;
+	image: string;
+	/** Wanted. */
+	replicas: number;
+	/** Placed. */
+	instances: number;
+	ready: number;
+}
+
+export interface BoxDetail extends Box {
+	workloads: Workload[];
+}
+
+export interface Instance {
+	id: string;
+	node: string;
+	phase: string;
+	ready: boolean;
+	stopping: boolean;
+	revision: number;
+	/** What the worker last reported, or ''. */
+	reason: string;
+}
+
+export interface WorkloadDetail extends Workload {
+	box: string;
+	/** The Box's revision. */
+	revision: number;
+	/** Every instance, also those being stopped. */
+	items: Instance[];
+}
+
 export type Role = 'viewer' | 'operator' | 'admin';
 
 export interface User {
@@ -117,6 +151,17 @@ export const changePassword = (current: string, next: string) =>
 export async function listBoxes(signal?: AbortSignal): Promise<Box[]> {
 	return (await call<{ items: Box[] }>('GET', '/api/boxes', undefined, signal)).items;
 }
+
+export const getBox = (name: string, signal?: AbortSignal) =>
+	call<BoxDetail>('GET', `/api/boxes/${encodeURIComponent(name)}`, undefined, signal);
+
+export const getWorkload = (box: string, name: string, signal?: AbortSignal) =>
+	call<WorkloadDetail>(
+		'GET',
+		`/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(name)}`,
+		undefined,
+		signal
+	);
 
 export async function listUsers(signal?: AbortSignal): Promise<Account[]> {
 	return (await call<{ items: Account[] }>('GET', '/api/users', undefined, signal)).items;

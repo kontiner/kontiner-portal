@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"path"
 	"strings"
-	"time"
 
 	"github.com/savana-id/kontiner/sdk"
 
@@ -24,6 +23,7 @@ import (
 // implements it.
 type Cluster interface {
 	ListBoxes(ctx context.Context) ([]sdk.BoxSummary, error)
+	GetBox(ctx context.Context, name string) (*sdk.Box, error)
 }
 
 // Config is what the handler needs.
@@ -63,6 +63,8 @@ func (s *server) routes() []route {
 		{"DELETE /api/session", signedIn, s.signOut},
 		{"POST /api/password", signedIn, s.changePassword},
 		{"GET /api/boxes", viewers, s.listBoxes},
+		{"GET /api/boxes/{box}", viewers, s.getBox},
+		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},
 		{"PUT /api/users/{name}", admins, s.changeUser},
@@ -120,39 +122,6 @@ func localHost(hostport string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
-}
-
-// Box is one row of the Boxes page.
-type Box struct {
-	Name                  string    `json:"name"`
-	Revision              int64     `json:"revision"`
-	LastSucceededRevision int64     `json:"lastSucceededRevision"` // 0: none yet
-	LastOperationPhase    string    `json:"lastOperationPhase"`    // "" when unknown
-	Instances             int       `json:"instances"`
-	Ready                 int       `json:"ready"`
-	UpdatedAt             time.Time `json:"updatedAt"`
-}
-
-// BoxList is the answer of GET /api/boxes.
-type BoxList struct {
-	Items []Box `json:"items"`
-}
-
-func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) {
-	boxes, err := s.Cluster.ListBoxes(r.Context())
-	if err != nil {
-		clusterError(w, r, err)
-		return
-	}
-	out := BoxList{Items: make([]Box, 0, len(boxes))}
-	for _, b := range boxes {
-		if !u.MayUseBox(b.Name) {
-			continue
-		}
-		out.Items = append(out.Items, Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
-			LastOperationPhase: b.LastOperationPhase, Instances: b.Instances, Ready: b.Ready, UpdatedAt: b.UpdatedAt})
-	}
-	writeJSON(w, http.StatusOK, out)
 }
 
 // clusterError answers a failed call to the master. Its details can name

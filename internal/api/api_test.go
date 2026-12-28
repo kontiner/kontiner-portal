@@ -20,6 +20,9 @@ type fakeCluster struct {
 }
 
 func (f fakeCluster) ListBoxes(context.Context) ([]sdk.BoxSummary, error) { return f.boxes, f.err }
+func (f fakeCluster) GetBox(context.Context, string) (*sdk.Box, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
 
 var app = fstest.MapFS{
 	"200.html":                  {Data: []byte("<title>app</title>")},

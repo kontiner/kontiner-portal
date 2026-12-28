@@ -1,57 +1,22 @@
 <script lang="ts">
 	import { Button, Tooltip } from 'bits-ui';
-	import { listBoxes, type Box } from '#lib/api.ts';
+	import Problem from '#lib/Problem.svelte';
+	import StatusDot from '#lib/StatusDot.svelte';
+	import { listBoxes } from '#lib/api.ts';
+	import { Polled } from '#lib/polled.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
+	import { boxStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
-	import { boxStatus, type Tone } from '#lib/status.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
 
-	const refreshEvery = 5000;
+	const list = new Polled(listBoxes);
+	$effect(() => list.start());
 
-	let boxes = $state<Box[]>();
-	let problem = $state('');
-	let loadedAt = $state('');
-	let now = $state(Date.now());
+	const boxes = $derived(list.data);
 	let search = $state('');
-
 	const shown = $derived(
-		(boxes ?? [])
-			.filter((b) => b.name.includes(search.trim().toLowerCase()))
-			.map((b) => ({ ...b, status: boxStatus(b) }))
+		(boxes ?? []).filter((b) => b.name.includes(search.trim().toLowerCase()))
 	);
-
-	const tones: Record<Tone, string> = {
-		good: 'bg-teal-600',
-		busy: 'bg-amber-500',
-		bad: 'bg-red-600'
-	};
-
-	async function load(signal?: AbortSignal) {
-		try {
-			boxes = await listBoxes(signal);
-			loadedAt = new Date().toISOString();
-			problem = '';
-		} catch (err) {
-			if (signal?.aborted) return;
-			problem = err instanceof Error ? err.message : 'Something went wrong.';
-		}
-		now = Date.now();
-	}
-
-	$effect(() => {
-		const stop = new AbortController();
-		let timer: ReturnType<typeof setTimeout>;
-		// The next request starts only after the last one ended.
-		const loop = async () => {
-			if (!document.hidden) await load(stop.signal);
-			if (!stop.signal.aborted) timer = setTimeout(loop, refreshEvery);
-		};
-		loop();
-		return () => {
-			stop.abort();
-			clearTimeout(timer);
-		};
-	});
 </script>
 
 <svelte:head><title>Boxes · Kontiner Portal</title></svelte:head>
@@ -67,25 +32,17 @@
 		class="ml-auto w-56 rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900"
 	/>
 	<Button.Root
-		onclick={() => load()}
+		onclick={() => list.load()}
 		class={button}
 	>
 		Refresh
 	</Button.Root>
 </div>
 
-{#if problem}
-	<p
-		role="alert"
-		class="mb-4 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100"
-	>
-		{problem}
-		{#if boxes}The list below is from {formatDateTime(loadedAt)}.{/if}
-	</p>
-{/if}
+<Problem problem={list.problem} loadedAt={boxes && list.loadedAt} />
 
 {#if !boxes}
-	{#if !problem}<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>{/if}
+	{#if !list.problem}<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>{/if}
 {:else if boxes.length === 0}
 	<p class="text-sm text-stone-500 dark:text-stone-400">
 		{#if session.user?.boxes}
@@ -113,10 +70,11 @@
 			<tbody class="divide-y divide-stone-100 dark:divide-stone-800">
 				{#each shown as b (b.name)}
 					<tr>
-						<th scope="row" class="px-4 py-2 font-medium">{b.name}</th>
+						<th scope="row" class="px-4 py-2 font-medium">
+							<a href="/boxes/{b.name}" class="hover:underline">{b.name}</a>
+						</th>
 						<td class="px-4 py-2 whitespace-nowrap">
-							<span class="mr-2 inline-block size-2 rounded-full {tones[b.status.tone]}"></span
-							>{b.status.label}
+							<StatusDot status={boxStatus(b)} />
 						</td>
 						<td class="px-4 py-2 text-right tabular-nums">{b.ready}/{b.instances}</td>
 						<td class="px-4 py-2 text-right tabular-nums">
@@ -129,7 +87,7 @@
 						</td>
 						<td class="px-4 py-2 whitespace-nowrap">
 							<Tooltip.Root>
-								<Tooltip.Trigger class="cursor-default">{formatAgo(b.updatedAt, now)}</Tooltip.Trigger>
+								<Tooltip.Trigger class="cursor-default">{formatAgo(b.updatedAt, list.now)}</Tooltip.Trigger>
 								<Tooltip.Portal>
 									<Tooltip.Content
 										sideOffset={6}

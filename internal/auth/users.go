@@ -42,6 +42,9 @@ var (
 	boxName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
+// ValidBox reports whether s can be the name of a Box.
+func ValidBox(s string) bool { return boxName.MatchString(s) }
+
 // normal checks a and returns it with its Boxes sorted, each once, together
 // with their form in the database.
 func (a Access) normal() (Access, any, error) {
@@ -58,7 +61,7 @@ func (a Access) normal() (Access, any, error) {
 		return a, nil, fmt.Errorf("%w: at most %d Boxes", ErrInvalid, maxBoxes)
 	}
 	for _, b := range a.Boxes {
-		if !boxName.MatchString(b) {
+		if !ValidBox(b) {
 			return a, nil, fmt.Errorf("%w: %q is not a Box name", ErrInvalid, b)
 		}
 	}

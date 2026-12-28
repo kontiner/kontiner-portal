@@ -1,0 +1,163 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/savana-id/kontiner/sdk"
+
+	"github.com/savana-id/kontiner-portal/internal/auth"
+)
+
+// Box is one row of the Boxes page.
+type Box struct {
+	Name                  string    `json:"name"`
+	Revision              int64     `json:"revision"`
+	LastSucceededRevision int64     `json:"lastSucceededRevision"` // 0: none yet
+	LastOperationPhase    string    `json:"lastOperationPhase"`    // "" when unknown
+	Instances             int       `json:"instances"`             // without those being stopped
+	Ready                 int       `json:"ready"`
+	UpdatedAt             time.Time `json:"updatedAt"`
+}
+
+// BoxList is the answer of GET /api/boxes.
+type BoxList struct {
+	Items []Box `json:"items"`
+}
+
+func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) {
+	boxes, err := s.Cluster.ListBoxes(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	out := BoxList{Items: make([]Box, 0, len(boxes))}
+	for _, b := range boxes {
+		if !u.MayUseBox(b.Name) {
+			continue
+		}
+		out.Items = append(out.Items, Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
+			LastOperationPhase: b.LastOperationPhase, Instances: b.Instances, Ready: b.Ready, UpdatedAt: b.UpdatedAt})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// BoxDetail is the answer of GET /api/boxes/{box}.
+type BoxDetail struct {
+	Box
+	Workloads []Workload `json:"workloads"`
+}
+
+// Workload is one row of a Box's workloads. It has no environment: viewers
+// must not see the values.
+type Workload struct {
+	Name      string `json:"name"`
+	Image     string `json:"image"`
+	Replicas  int    `json:"replicas"`  // wanted
+	Instances int    `json:"instances"` // placed, without those being stopped
+	Ready     int    `json:"ready"`
+}
+
+// box returns the Box that the path names, or answers the request and
+// returns nil.
+func (s *server) box(w http.ResponseWriter, r *http.Request, u auth.User) *sdk.Box {
+	name := r.PathValue("box")
+	// A Box that the user may not see is answered like one that does not
+	// exist, before the cluster is asked, so the answer tells nothing.
+	if !auth.ValidBox(name) || !u.MayUseBox(name) {
+		noBox(w)
+		return nil
+	}
+	b, err := s.Cluster.GetBox(r.Context(), name)
+	if errors.Is(err, sdk.ErrNotFound) {
+		noBox(w)
+		return nil
+	}
+	if err != nil {
+		clusterError(w, r, err)
+		return nil
+	}
+	return b
+}
+
+func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b := s.box(w, r, u)
+	if b == nil {
+		return
+	}
+	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads))}
+	out.Box = Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
+		LastOperationPhase: b.LastOperationPhase, UpdatedAt: b.Updated}
+	out.Instances, out.Ready = count(b.Instances)
+	for _, wl := range b.Workloads {
+		out.Workloads = append(out.Workloads, workload(wl))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func workload(wl sdk.Workload) Workload {
+	x := Workload{Name: wl.Name, Image: wl.Image, Replicas: wl.Replicas}
+	x.Instances, x.Ready = count(wl.Instances)
+	return x
+}
+
+// WorkloadDetail is the answer of GET /api/boxes/{box}/workloads/{workload}.
+type WorkloadDetail struct {
+	Workload
+	Box string `json:"box"`
+	// Revision is the Box's; an instance of an older one is being replaced.
+	Revision int64 `json:"revision"`
+	// Items has every instance, also those being stopped.
+	Items []Instance `json:"items"`
+}
+
+// Instance is one row of a workload's instances.
+type Instance struct {
+	ID       string `json:"id"`
+	Node     string `json:"node"`
+	Phase    string `json:"phase"`
+	Ready    bool   `json:"ready"`
+	Stopping bool   `json:"stopping"`
+	Revision int64  `json:"revision"`
+	Reason   string `json:"reason"` // what the worker last reported, or ""
+}
+
+func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b := s.box(w, r, u)
+	if b == nil {
+		return
+	}
+	for _, wl := range b.Workloads {
+		if wl.Name != r.PathValue("workload") {
+			continue
+		}
+		out := WorkloadDetail{Workload: workload(wl), Box: b.Name, Revision: b.Revision, Items: make([]Instance, 0, len(wl.Instances))}
+		for _, in := range wl.Instances {
+			out.Items = append(out.Items, Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
+				Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason})
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	writeError(w, http.StatusNotFound, "not_found", "This Box has no such workload.")
+}
+
+func noBox(w http.ResponseWriter) {
+	writeError(w, http.StatusNotFound, "not_found", "There is no such Box, or you may not see it.")
+}
+
+// count counts instances as the master does in its lists: those being
+// stopped are left out.
+func count(instances []sdk.Instance) (placed, ready int) {
+	for _, in := range instances {
+		if in.Stopping {
+			continue
+		}
+		placed++
+		if in.Ready {
+			ready++
+		}
+	}
+	return placed, ready
+}
