@@ -26,6 +26,8 @@ type Cluster interface {
 	GetBox(ctx context.Context, name string) (*sdk.Box, error)
 	Logs(ctx context.Context, o sdk.LogOptions) (*sdk.Logs, error)
 	ListRevisions(ctx context.Context, box string, o sdk.RevisionOptions) (*sdk.RevisionPage, error)
+	ListWorkloads(ctx context.Context) ([]sdk.WorkloadSummary, error)
+	ListInstances(ctx context.Context) ([]sdk.Instance, error)
 	ListCronJobs(ctx context.Context) ([]sdk.CronJob, error)
 	ListServices(ctx context.Context) ([]sdk.Service, error)
 	ListIngresses(ctx context.Context) ([]sdk.Ingress, error)

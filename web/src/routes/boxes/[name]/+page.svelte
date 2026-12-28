@@ -39,6 +39,8 @@
 	<dl class="mb-6 flex flex-wrap gap-x-10 gap-y-3 text-sm [&_dt]:text-stone-500 dark:[&_dt]:text-stone-400">
 		<div><dt>Status</dt><dd><StatusDot status={boxStatus(b)} /></dd></div>
 		<div><dt>Ready</dt><dd>{b.ready}/{b.instances}</dd></div>
+		<div><dt>CPU cores of workloads</dt><dd><UsageCell usage={b.cpu} kind="cpu" /></dd></div>
+		<div><dt>RAM of workloads</dt><dd><UsageCell usage={b.memory} kind="memory" /></dd></div>
 		<div>
 			<dt>Revision</dt>
 			<dd>

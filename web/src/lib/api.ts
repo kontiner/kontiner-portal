@@ -9,17 +9,20 @@ export interface Box {
 	instances: number;
 	ready: number;
 	updatedAt: string;
+	/** Of its workloads, without CronJob runs. */
+	cpu: Usage;
+	memory: Usage;
 }
 
-/** CPU in cores, or memory in bytes, of all instances of a workload. */
+/** CPU in cores, or memory in bytes, of all instances of a workload or a Box. */
 export interface Usage {
 	/** Missing when no instance's use is known. */
 	used?: number;
 	/** Some instances are missing from used. */
 	partial: boolean;
-	/** For all replicas, as is limit. */
-	requested: number;
-	/** Missing when there is none. */
+	/** For all replicas, as is limit. Missing when the master is too old to say. */
+	requested?: number;
+	/** Missing when requested is, or when there is none. */
 	limit?: number;
 }
 

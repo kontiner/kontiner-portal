@@ -6,16 +6,18 @@ import (
 	"github.com/savana-id/kontiner/sdk"
 )
 
-// Usage is what a workload's instances use of the CPU, in cores, or of the
-// memory, in bytes, beside what all its replicas may.
+// Usage is what the instances of a workload, or of all workloads of a Box,
+// use of the CPU, in cores, or of the memory, in bytes, beside what all
+// replicas may. CronJob runs are not counted.
 type Usage struct {
 	// Used is the sum over the instances whose use is known, and left out
 	// when none is. Partial says that some are missing from it.
 	Used    *float64 `json:"used,omitempty"`
 	Partial bool     `json:"partial"`
-	// Requested and Limit are for all replicas. Limit is left out when there
-	// is none.
-	Requested float64  `json:"requested"`
+	// Requested and Limit are for all replicas. Requested is left out when
+	// the master is too old to say. Limit is left out then too, and when a
+	// workload has none.
+	Requested *float64 `json:"requested,omitempty"`
 	Limit     *float64 `json:"limit,omitempty"`
 }
 
@@ -23,34 +25,69 @@ type Usage struct {
 // nothing, whatever its worker measured.
 var ended = []string{"Failed", "Stopped", "Succeeded"}
 
-func usage(wl sdk.Workload) (cpu, memory Usage) {
-	running, cpus, mems := 0, []float64{}, []float64{}
-	for _, in := range wl.Instances {
-		if slices.Contains(ended, in.Phase) {
-			continue
-		}
-		running++ // also one being stopped, whose use is not measured
-		if in.Usage == nil {
-			continue
-		}
-		if c := in.Usage.CPUCores; c != nil {
-			cpus = append(cpus, *c)
-		}
-		if m := in.Usage.MemoryBytes; m != nil {
-			mems = append(mems, float64(*m))
-		}
+// load collects what one workload, or several, use and may use.
+type load struct {
+	running                  int
+	cpus, mems               []float64
+	cpuRequest, cpuLimit     int64
+	memRequest, memLimit     int64
+	cpuUnlimited, noRequests bool
+}
+
+func (l *load) instance(in sdk.Instance) {
+	if slices.Contains(ended, in.Phase) {
+		return
 	}
-	all := func(perReplica int64) float64 { return float64(perReplica * int64(wl.Replicas)) }
-	cpu, memory = sum(running, cpus), sum(running, mems)
-	cpu.Requested, memory.Requested = all(wl.Requests.CPUMillis)/1000, all(wl.Requests.MemBytes)
-	if l := wl.Limits.CPUMillis; l > 0 {
-		cpu.Limit = new(all(l) / 1000)
+	l.running++ // also one being stopped, whose use is not measured
+	if in.Usage == nil {
+		return
 	}
+	if c := in.Usage.CPUCores; c != nil {
+		l.cpus = append(l.cpus, *c)
+	}
+	if m := in.Usage.MemoryBytes; m != nil {
+		l.mems = append(l.mems, float64(*m))
+	}
+}
+
+func (l *load) workload(replicas int, requests, limits sdk.Resources) {
+	if requests == (sdk.Resources{}) {
+		l.noRequests = true // every workload has requests
+	}
+	n := int64(replicas)
+	l.cpuRequest += n * requests.CPUMillis
+	l.memRequest += n * requests.MemBytes
+	l.cpuLimit += n * limits.CPUMillis
 	// Without a memory limit, Kontiner caps an instance at its request.
-	if l := max(wl.Limits.MemBytes, wl.Requests.MemBytes); l > 0 {
-		memory.Limit = new(all(l))
+	l.memLimit += n * max(limits.MemBytes, requests.MemBytes)
+	if limits.CPUMillis == 0 && n > 0 {
+		l.cpuUnlimited = true
 	}
+}
+
+func (l *load) usage() (cpu, memory Usage) {
+	cpu, memory = sum(l.running, l.cpus), sum(l.running, l.mems)
+	if l.noRequests {
+		return cpu, memory
+	}
+	cpu.Requested, memory.Requested = new(float64(l.cpuRequest)/1000), new(float64(l.memRequest))
+	if !l.cpuUnlimited {
+		cpu.Limit = new(float64(l.cpuLimit) / 1000)
+	}
+	memory.Limit = new(float64(l.memLimit))
 	return cpu, memory
+}
+
+// usage is of the given workloads together.
+func usage(workloads ...sdk.Workload) (cpu, memory Usage) {
+	var l load
+	for _, wl := range workloads {
+		l.workload(wl.Replicas, wl.Requests, wl.Limits)
+		for _, in := range wl.Instances {
+			l.instance(in)
+		}
+	}
+	return l.usage()
 }
 
 func sum(running int, known []float64) Usage {

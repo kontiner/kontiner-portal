@@ -15,9 +15,13 @@ import (
 )
 
 type fakeCluster struct {
-	nodes []sdk.Node
-	boxes []sdk.BoxSummary
-	err   error
+	nodes     []sdk.Node
+	workloads []sdk.WorkloadSummary
+	instances []sdk.Instance
+	// Each fails one list.
+	workloadsErr, instancesErr error
+	boxes                      []sdk.BoxSummary
+	err                        error
 }
 
 func (f fakeCluster) Logs(context.Context, sdk.LogOptions) (*sdk.Logs, error) {
@@ -28,7 +32,15 @@ func (f fakeCluster) ListRevisions(context.Context, string, sdk.RevisionOptions)
 	return &sdk.RevisionPage{}, f.err
 }
 
-func (f fakeCluster) ListBoxes(context.Context) ([]sdk.BoxSummary, error)  { return f.boxes, f.err }
+func (f fakeCluster) ListBoxes(context.Context) ([]sdk.BoxSummary, error) { return f.boxes, f.err }
+func (f fakeCluster) ListWorkloads(context.Context) ([]sdk.WorkloadSummary, error) {
+	return f.workloads, errors.Join(f.err, f.workloadsErr)
+}
+
+func (f fakeCluster) ListInstances(context.Context) ([]sdk.Instance, error) {
+	return f.instances, errors.Join(f.err, f.instancesErr)
+}
+
 func (f fakeCluster) ListCronJobs(context.Context) ([]sdk.CronJob, error)  { return nil, f.err }
 func (f fakeCluster) ListServices(context.Context) ([]sdk.Service, error)  { return nil, f.err }
 func (f fakeCluster) ListIngresses(context.Context) ([]sdk.Ingress, error) { return nil, f.err }
@@ -75,7 +87,8 @@ func TestListBoxes(t *testing.T) {
 	h := handler(t, fakeCluster{boxes: []sdk.BoxSummary{{Name: "shop", Revision: 4, LastSucceededRevision: 3, LastOperation: "op-1",
 		LastOperationPhase: "Failed", Instances: 2, Ready: 1, UpdatedAt: at}}}, app)
 	w := get(h, "GET", "/api/boxes", "localhost:8080")
-	want := `{"items":[{"name":"shop","revision":4,"lastSucceededRevision":3,"lastOperationPhase":"Failed","instances":2,"ready":1,"updatedAt":"2026-12-25T07:03:27Z"}]}`
+	want := `{"items":[{"name":"shop","revision":4,"lastSucceededRevision":3,"lastOperationPhase":"Failed","instances":2,"ready":1,"updatedAt":"2026-12-25T07:03:27Z",` +
+		`"cpu":{"used":0,"partial":false,"requested":0,"limit":0},"memory":{"used":0,"partial":false,"requested":0,"limit":0}}]}`
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
 		t.Errorf("%d %s\nwant %s", w.Code, w.Body, want)
 	}

@@ -2,6 +2,7 @@
 	import { Button, Tooltip } from 'bits-ui';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
+	import UsageCell from '#lib/UsageCell.svelte';
 	import { listBoxes } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -63,13 +64,15 @@
 					<th scope="col" class="px-4 py-2 font-medium">Name</th>
 					<th scope="col" class="px-4 py-2 font-medium">Status</th>
 					<th scope="col" class="px-4 py-2 text-right font-medium">Ready</th>
+					<th scope="col" class="px-4 py-2 text-right font-medium">CPU cores</th>
+					<th scope="col" class="px-4 py-2 text-right font-medium">RAM</th>
 					<th scope="col" class="px-4 py-2 text-right font-medium">Revision</th>
 					<th scope="col" class="px-4 py-2 font-medium">Updated</th>
 				</tr>
 			</thead>
 			<tbody class="divide-y divide-stone-100 dark:divide-stone-800">
 				{#each shown as b (b.name)}
-					<tr>
+					<tr class="align-top">
 						<th scope="row" class="px-4 py-2 font-medium">
 							<a href="/boxes/{b.name}" class="hover:underline">{b.name}</a>
 						</th>
@@ -77,6 +80,8 @@
 							<StatusDot status={boxStatus(b)} />
 						</td>
 						<td class="px-4 py-2 text-right tabular-nums">{b.ready}/{b.instances}</td>
+						<td class="px-4 py-2 text-right tabular-nums"><UsageCell usage={b.cpu} kind="cpu" /></td>
+						<td class="px-4 py-2 text-right tabular-nums"><UsageCell usage={b.memory} kind="memory" /></td>
 						<td class="px-4 py-2 text-right tabular-nums">
 							{b.revision}
 							{#if b.lastSucceededRevision !== b.revision}
