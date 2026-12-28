@@ -86,13 +86,18 @@ type BoxDetail struct {
 	Volumes   []Volume   `json:"volumes"`
 }
 
-// Volume is one row of the volumes that a Box declares. Kontiner does not
-// report their size.
+// Volume is one row of the volumes that a Box declares.
 type Volume struct {
 	Name   string   `json:"name"`
 	Status string   `json:"status"` // Ready, Creating, or Missing
 	Nodes  []string `json:"nodes"`  // that hold a copy
 	UsedBy string   `json:"usedBy"` // this Box's instance that mounts it, or ""
+	// UsedBytes and LimitBytes are left out when they are not known.
+	// LimitBytes is also left out when Unlimited says that there is none.
+	// Neither says anything about the free space of the node.
+	UsedBytes  *uint64 `json:"usedBytes,omitempty"`
+	LimitBytes *uint64 `json:"limitBytes,omitempty"`
+	Unlimited  bool    `json:"unlimited"`
 }
 
 // Service is one row of a Box's Services. It does not say which other Boxes
@@ -230,6 +235,9 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 		// runs; that name is not for this Box's users.
 		if slices.ContainsFunc(b.Instances, func(in sdk.Instance) bool { return in.ID == v.UsedBy }) {
 			x.UsedBy = v.UsedBy
+		}
+		if u := v.Usage; u != nil {
+			x.UsedBytes, x.LimitBytes, x.Unlimited = u.UsedBytes, u.LimitBytes, u.Unlimited
 		}
 		out.Volumes = append(out.Volumes, x)
 	}

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { formatBytes, formatCores, formatUsedCores } from './units.ts';
+import { formatBytes, formatCores, formatUsedCores, formatVolume } from './units.ts';
 
 it.each([
 	[0, '0 B'],
@@ -21,3 +21,11 @@ it.each([
 	[0.254, '0.25'],
 	[2, '2']
 ])('uses %d cores: %s', (cores, want) => expect(formatUsedCores(cores)).toBe(want));
+
+it.each([
+	[{ usedBytes: 0, unlimited: true }, '0 B', 'no limit'],
+	[{ usedBytes: 2 ** 30, limitBytes: 20 * 2 ** 30, unlimited: false }, '1 GiB', 'limit 20 GiB'],
+	[{ limitBytes: 0, unlimited: false }, 'Unknown', 'limit 0 B'],
+	[{ usedBytes: 5, unlimited: false }, '5 B', 'limit unknown'],
+	[{ unlimited: false }, 'Unknown', 'limit unknown']
+])('volume %j: %s, %s', (v, used, limit) => expect(formatVolume(v)).toEqual({ used, limit }));
