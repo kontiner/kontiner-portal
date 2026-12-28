@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { Button } from 'bits-ui';
+	import CopyIP from '#lib/CopyIP.svelte';
 	import DeleteInstanceForm from '#lib/DeleteInstanceForm.svelte';
 	import Dialog from '#lib/Dialog.svelte';
 	import ImageForm from '#lib/ImageForm.svelte';
@@ -82,7 +83,7 @@
 	<Table
 		title="Instances"
 		empty="This workload has no instances."
-		columns={['ID', 'Status', 'Node', 'Revision', 'CPU cores', 'RAM', 'Last report', ...(changeable ? ['Action'] : [])]}
+		columns={['ID', 'Status', 'Node', 'Internal IP', 'Revision', 'CPU cores', 'RAM', 'Last report', ...(changeable ? ['Action'] : [])]}
 		numeric={['Revision', 'CPU cores', 'RAM']}
 		items={w.items}
 	>
@@ -92,6 +93,7 @@
 			</th>
 			<td class="whitespace-nowrap"><StatusDot status={instanceStatus(i)} /></td>
 			<td>{i.node}</td>
+			<td class="whitespace-nowrap"><CopyIP ip={i.ip} /></td>
 			<td class="text-right tabular-nums">
 				{i.revision}{#if i.revision !== w.revision}<span class="text-stone-500 dark:text-stone-400">, old</span>{/if}
 			</td>

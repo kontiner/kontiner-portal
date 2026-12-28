@@ -1,10 +1,13 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import CopyIP from '#lib/CopyIP.svelte';
 	import Problem from '#lib/Problem.svelte';
+	import StatusDot from '#lib/StatusDot.svelte';
 	import UsageHistory from '#lib/UsageHistory.svelte';
-	import { getLogs } from '#lib/api.ts';
+	import { getInstance, getLogs } from '#lib/api.ts';
 	import { follow } from '#lib/logs.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
+	import { instanceStatus } from '#lib/status.ts';
 	import { formatDateTime } from '#lib/time.ts';
 
 	const box = $derived(page.params.name ?? '');
@@ -18,6 +21,13 @@
 		);
 	});
 	$effect(() => logs.start());
+
+	const detail = $derived.by(() => {
+		const [inBox, of] = [box, instance];
+		return new Polled((signal) => getInstance(inBox, of, signal));
+	});
+	$effect(() => detail.start()); // the logs say what is wrong when it fails
+	const i = $derived(detail.data);
 
 	let view = $state<HTMLElement>();
 	/** Keeps the newest line in view until the reader scrolls up. */
@@ -39,6 +49,25 @@
 	<a href="/boxes/{box}" class="hover:underline">{box}</a>
 </nav>
 <h1 class="mt-1 mb-4 text-xl font-semibold break-all">{instance}</h1>
+
+{#if i}
+	<dl class="mb-6 flex flex-wrap gap-x-10 gap-y-3 text-sm [&_dt]:text-stone-500 dark:[&_dt]:text-stone-400">
+		<div><dt>Status</dt><dd><StatusDot status={instanceStatus(i)} /></dd></div>
+		{#if i.workload}
+			<div><dt>Workload</dt><dd><a href="/boxes/{box}/workloads/{i.workload}" class="hover:underline">{i.workload}</a></dd></div>
+		{:else if i.cronJob}
+			<div><dt>CronJob</dt><dd>{i.cronJob}</dd></div>
+		{/if}
+		<div><dt>Node</dt><dd>{i.node}</dd></div>
+		<div>
+			<dt>Internal IP</dt>
+			<dd>
+				<CopyIP ip={i.ip} />
+				<small class="block text-xs text-stone-500 dark:text-stone-400">Only for instances of this Box, unless a Service is shared. A new instance gets another.</small>
+			</dd>
+		</div>
+	</dl>
+{/if}
 
 {#if !logs.gone}
 	<UsageHistory of={{ box, instance }} />
