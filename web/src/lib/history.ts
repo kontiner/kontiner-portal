@@ -19,13 +19,19 @@ export function how(r: Pick<Revision, 'action' | 'rolledBackTo'>): string {
 export function describe(c: Change): string {
 	const member = `${c.kind} ${c.name}`;
 	if (c.change !== 'changed') return `${member} ${c.change}`;
-	if (c.fields.length === 0) return `${member} changed`;
+	const again = ' (maybe the same again)';
+	if (c.fields.length === 0) return `${member} changed${c.maybe ? again : ''}`;
 	const names: Record<string, string> = { configContents: 'contents of its Configs', secretContents: 'contents of its Secrets' };
 	const fields = c.fields.map((f) => {
 		const name = names[f.name.replace(/^job\./, '')] ?? f.name;
-		return f.from || f.to ? `${name} ${f.from || 'none'} to ${f.to || 'none'}` : name;
+		return f.from || f.to ? `${name} ${f.from || 'none'} to ${f.to || 'none'}` : name + (f.maybe ? again : '');
 	});
 	return `${member}: ${fields.join(', ')}`;
+}
+
+/** The path of the page that compares two revisions, in either order. */
+export function comparePath(box: string, a: number, b: number): string {
+	return `/boxes/${box}/history/compare?from=${Math.min(a, b)}&to=${Math.max(a, b)}`;
 }
 
 /** The result of a revision's rollout. */

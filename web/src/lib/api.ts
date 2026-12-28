@@ -333,8 +333,17 @@ export interface Change {
 	name: string;
 	/** added, removed, or changed. */
 	change: string;
-	/** Only the image and the replicas have from and to. */
-	fields: { name: string; from?: string; to?: string }[];
+	/** Only in a comparison: it was made anew, or changed more than once, and can be the same again. */
+	maybe?: boolean;
+	/** Only the image and the replicas have from and to. maybe is as above. */
+	fields: { name: string; from?: string; to?: string; maybe?: boolean }[];
+}
+
+/** What differs between two revisions of a Box. */
+export interface Comparison {
+	from: { revision: number; createdAt: string; caller: string };
+	to: { revision: number; createdAt: string; caller: string };
+	changes: Change[];
 }
 
 /** One row of a Box's history. */
@@ -367,6 +376,10 @@ export const getHistory = (box: string, before: string, signal?: AbortSignal) =>
 		undefined,
 		signal
 	);
+
+/** from is the older revision. The server checks both. */
+export const getComparison = (box: string, from: string, to: string, signal?: AbortSignal) =>
+	call<Comparison>('GET', `/api/boxes/${encodeURIComponent(box)}/comparison?${new URLSearchParams({ from, to })}`, undefined, signal);
 
 export const getWorkload = (box: string, name: string, signal?: AbortSignal) =>
 	call<WorkloadDetail>(
