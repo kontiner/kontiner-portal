@@ -7,8 +7,8 @@ export const session = $state<{ user: api.User | null | undefined }>({ user: und
 export const seesNodes = (u: api.User) => u.boxes === null;
 
 /** The server decides; this only avoids a button that cannot work. */
-export const mayChange = (u: api.User | null | undefined, w: Pick<api.WorkloadDetail, 'box' | 'plugin'>) =>
-	!w.plugin && (u?.role === 'admin' || (u?.role === 'operator' && w.box !== 'portal'));
+export const mayChange = (u: api.User | null | undefined, box: string) =>
+	!box.startsWith('plugin-') && (u?.role === 'admin' || (u?.role === 'operator' && box !== 'portal'));
 
 api.onSignedOut(() => (session.user = null));
 

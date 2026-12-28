@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { Button, Label } from 'bits-ui';
-	import { ApiError, getOperation, scaleWorkload, type Operation, type WorkloadDetail } from '#lib/api.ts';
-	import { Polled } from '#lib/polled.svelte.ts';
+	import { ApiError, scaleWorkload, type Operation, type WorkloadDetail } from '#lib/api.ts';
+	import { follow } from '#lib/operation.ts';
+	import type { Polled } from '#lib/polled.svelte.ts';
 	import { button, field } from '#lib/styles.ts';
 
 	let { workload, onclose }: { workload: Polled<WorkloadDetail>; onclose: () => void } = $props();
@@ -33,12 +34,7 @@
 		busy = true;
 		try {
 			const id = await scaleWorkload(box, name, to, revision);
-			let last: Operation | undefined; // once done, it is not asked for again
-			const operation = new Polled(async (signal) => {
-				if (!last?.done) last = await getOperation(box, id, signal);
-				return last;
-			}, 2000);
-			made = { from, to, operation };
+			made = { from, to, operation: follow(box, id) };
 			workload.load();
 		} catch (err) {
 			problem = err instanceof Error ? err.message : 'Something went wrong.';

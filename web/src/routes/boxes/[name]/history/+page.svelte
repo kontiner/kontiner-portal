@@ -4,12 +4,15 @@
 	import { Button } from 'bits-ui';
 	import BoxTabs from '#lib/BoxTabs.svelte';
 	import CompareForm from '#lib/CompareForm.svelte';
+	import Dialog from '#lib/Dialog.svelte';
 	import Problem from '#lib/Problem.svelte';
+	import RollbackForm from '#lib/RollbackForm.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
 	import { getHistory } from '#lib/api.ts';
 	import { comparePath, describe, filters, historyPath, historyQuery, how, result, who } from '#lib/history.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
+	import { mayChange, session } from '#lib/session.svelte.ts';
 	import { button, field } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
 
@@ -29,6 +32,12 @@
 	const newest = $derived(history.data?.items[0]?.revision);
 	const second = $derived(history.data?.items[1]?.revision);
 	const items = $derived(history.data?.items.map((r) => ({ ...r, id: String(r.revision) })));
+
+	let target = $state<number>(); // the revision to return to
+	$effect(() => {
+		void name; // another Box closes the dialog of this one
+		target = undefined;
+	});
 
 	function filter(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		e.preventDefault();
@@ -95,6 +104,9 @@
 				{#if newest && r.revision < newest}
 					<small><a href={comparePath(name, r.revision, newest)} class="underline">Compare with {newest}</a></small>
 				{/if}
+				{#if !r.current && mayChange(session.user, name)}
+					<small><button onclick={() => (target = r.revision)} class="underline" aria-label="Roll back to revision {r.revision}">Roll back to this</button></small>
+				{/if}
 			</th>
 			<td class="whitespace-nowrap">
 				{formatDateTime(r.createdAt)}<small>{formatAgo(r.createdAt, history.now)}</small>
@@ -121,3 +133,11 @@
 {:else if !history.problem}
 	<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>
 {/if}
+
+<Dialog bind:open={() => target !== undefined, (open) => { if (!open) target = undefined; }} title="Roll {name} back to revision {target}?">
+	{#key target}
+		{#if target !== undefined}
+			<RollbackForm box={name} to={target} onchange={() => history.load()} onclose={() => (target = undefined)} />
+		{/if}
+	{/key}
+</Dialog>

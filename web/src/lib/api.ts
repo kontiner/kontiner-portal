@@ -278,6 +278,13 @@ export async function scaleWorkload(box: string, name: string, replicas: number,
 	return (await call<{ operation: string }>('POST', path, { replicas, revision })).operation;
 }
 
+/**
+ * Returns a Box to an earlier revision. overlapped: someone else changed the
+ * Box a moment before, and this came on top.
+ */
+export const rollBack = (box: string, to: number, revision: number) =>
+	call<{ operation: string; overlapped: boolean }>('POST', `/api/boxes/${encodeURIComponent(box)}/rollback`, { to, revision });
+
 export interface Operation {
 	phase: string;
 	/** phase is final. */
