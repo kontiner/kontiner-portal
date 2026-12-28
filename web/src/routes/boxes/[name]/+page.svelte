@@ -60,7 +60,9 @@
 				<tbody class="divide-y divide-stone-100 dark:divide-stone-800">
 					{#each b.workloads as w (w.name)}
 						<tr>
-							<th scope="row" class="px-4 py-2 font-medium">{w.name}</th>
+							<th scope="row" class="px-4 py-2 font-medium">
+								<a href="/boxes/{name}/workloads/{w.name}" class="hover:underline">{w.name}</a>
+							</th>
 							<td class="px-4 py-2 whitespace-nowrap"><StatusDot status={workloadStatus(w)} /></td>
 							<td class="px-4 py-2 text-right tabular-nums">{w.ready}/{w.replicas}</td>
 							<td class="px-4 py-2 break-all">{w.image}</td>

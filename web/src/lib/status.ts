@@ -1,4 +1,4 @@
-import type { Box, Workload } from './api.ts';
+import type { Box, Instance, Workload } from './api.ts';
 
 export type Tone = 'good' | 'busy' | 'bad';
 
@@ -27,4 +27,10 @@ export function workloadStatus(w: Pick<Workload, 'replicas' | 'ready'>): Status 
 	if (w.replicas === 0) return { label: 'Scaled to 0', tone: 'busy' };
 	if (w.ready < w.replicas) return { label: 'Not ready', tone: 'bad' };
 	return { label: 'Ready', tone: 'good' };
+}
+
+export function instanceStatus(i: Pick<Instance, 'phase' | 'ready' | 'stopping'>): Status {
+	if (i.stopping) return { label: 'Stopping', tone: 'busy' };
+	if (i.ready) return { label: 'Ready', tone: 'good' };
+	return { label: i.phase === 'Running' ? 'Not ready' : i.phase, tone: i.phase === 'Failed' ? 'bad' : 'busy' };
 }

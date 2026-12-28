@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { boxStatus, workloadStatus } from './status.ts';
+import { boxStatus, instanceStatus, workloadStatus } from './status.ts';
 
 it.each([
 	[2, 2, 'Succeeded', 'Ready'],
@@ -21,4 +21,14 @@ it.each([
 	[0, 0, 'Scaled to 0']
 ])('%i wanted, %i ready: %s', (replicas, ready, want) =>
 	expect(workloadStatus({ replicas, ready }).label).toBe(want)
+);
+
+it.each([
+	['Running', true, false, 'Ready', 'good'],
+	['Running', false, false, 'Not ready', 'busy'],
+	['Failed', false, false, 'Failed', 'bad'],
+	['Assigned', false, false, 'Assigned', 'busy'],
+	['Running', true, true, 'Stopping', 'busy']
+])('%s, ready %s, stopping %s: %s', (phase, ready, stopping, label, tone) =>
+	expect(instanceStatus({ phase, ready, stopping })).toEqual({ label, tone })
 );
