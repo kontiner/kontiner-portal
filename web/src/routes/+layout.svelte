@@ -33,11 +33,12 @@
 
 <Tooltip.Provider delayDuration={200}>
 	<header class="border-b border-stone-200 dark:border-stone-800">
-		<div class="mx-auto flex max-w-6xl items-center gap-2 px-4 py-3">
+		<!-- In a narrow window the pages go on a line of their own. -->
+		<div class="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 py-3 sm:flex-nowrap">
 			<img src="/favicon.svg" alt="" class="size-6" />
-			<span class="font-semibold">Kontiner Portal</span>
+			<span class="font-semibold whitespace-nowrap">Kontiner Portal</span>
 			{#if session.user && !session.user.mustChangePassword}
-				<nav class="ml-4 flex gap-4 text-sm">
+				<nav class="order-last flex w-full flex-wrap gap-x-4 gap-y-1 text-sm sm:order-none sm:ml-4 sm:w-auto sm:flex-nowrap">
 					{#each pages.filter((p) => session.user && p.shown(session.user)) as p (p.path)}
 						<a
 							href={p.path}
@@ -49,11 +50,12 @@
 				</nav>
 			{/if}
 			{#if session.user}
-				<span class="ml-auto text-sm">
-					{session.user.name}
+				<!-- A basis of 0, so that a long name is cut off and does not wrap the line. -->
+				<span class="flex min-w-0 flex-1 flex-col text-right text-xs sm:flex-row sm:justify-end sm:gap-1 sm:text-sm">
+					<span class="truncate" title={session.user.name}>{session.user.name}</span>
 					<span class="text-stone-500 dark:text-stone-400">{session.user.role}</span>
 				</span>
-				<Button.Root onclick={() => attempt(signOut)} class={button}>Sign out</Button.Root>
+				<Button.Root onclick={() => attempt(signOut)} class={[button, 'whitespace-nowrap']}>Sign out</Button.Root>
 			{/if}
 		</div>
 	</header>

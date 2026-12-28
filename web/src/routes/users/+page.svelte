@@ -102,7 +102,8 @@
 	</div>
 	{#if problem}<p role="alert" class="mb-4 text-sm text-red-700 dark:text-red-400">{problem}</p>{/if}
 	{#if users}
-		<div class="overflow-x-auto rounded-lg border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
+		<!-- relative keeps the hidden heading inside: it would widen the page. -->
+		<div class="relative overflow-x-auto rounded-lg border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
 			<table class="w-full text-left text-sm">
 				<thead class="border-b border-stone-200 text-stone-500 dark:border-stone-800 dark:text-stone-400">
 					<tr>
