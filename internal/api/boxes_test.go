@@ -17,8 +17,8 @@ type detailCluster struct {
 	fakeCluster
 	mu    sync.Mutex
 	asked []string
-	// jobsErr fails ListCronJobs.
-	jobsErr error
+	// Each fails one list.
+	jobsErr, servicesErr, ingressesErr error
 }
 
 func (c *detailCluster) GetBox(_ context.Context, name string) (*sdk.Box, error) {
@@ -59,13 +59,31 @@ func (c *detailCluster) ListCronJobs(context.Context) ([]sdk.CronJob, error) {
 	}, nil
 }
 
+func (c *detailCluster) ListServices(context.Context) ([]sdk.Service, error) {
+	return []sdk.Service{
+		{Box: "secret", Name: "other-box", Type: "ClusterIP"},
+		{Box: "shop", Name: "web", Workload: "web", Protocol: "http", Port: 80, TargetPort: 3000, Endpoints: 1, Type: "ClusterIP", ShareWith: []string{"secret"}},
+		{Box: "shop", Name: "db", Workload: "db", Protocol: "tcp", Port: 5432, TargetPort: 5432, Type: "NodePort", NodePort: 30432},
+	}, c.servicesErr
+}
+
+func (c *detailCluster) ListIngresses(context.Context) ([]sdk.Ingress, error) {
+	return []sdk.Ingress{
+		{Box: "secret", Name: "other-box", Host: "secret.example", Path: "/"},
+		{Box: "shop", Name: "web", Host: "shop.example", Path: "/", Service: "web", TLSRef: "web-tls", Backends: 1},
+	}, c.ingressesErr
+}
+
 func TestBoxDetailForEveryRole(t *testing.T) {
 	t.Parallel()
 	p := newPortal(t, &detailCluster{})
 	want := `{"name":"shop","revision":4,"lastSucceededRevision":3,"lastOperationPhase":"Failed","instances":2,"ready":1,"updatedAt":"2026-12-28T01:02:03Z",` +
 		`"workloads":[{"name":"web","image":"registry.example/web:2","replicas":2,"instances":2,"ready":1},{"name":"off","image":"registry.example/off:1","replicas":0,"instances":0,"ready":0}],"cronJobs":[` +
 		`{"name":"clean","schedule":"0 2 * * *","timeZone":"Asia/Jakarta","suspend":false,"active":0,"waiting":"","next":"2026-12-28T19:00:00Z","last":{"phase":"Failed","scheduled":"2026-12-27T19:00:00Z","reason":"exited with code 6"}},` +
-		`{"name":"new","schedule":"@daily","timeZone":"UTC","suspend":true,"active":0,"waiting":""}]}`
+		`{"name":"new","schedule":"@daily","timeZone":"UTC","suspend":true,"active":0,"waiting":""}],"services":[` +
+		`{"name":"web","type":"ClusterIP","protocol":"http","port":80,"targetPort":3000,"workload":"web","endpoints":1},` +
+		`{"name":"db","type":"NodePort","protocol":"tcp","port":5432,"targetPort":5432,"nodePort":30432,"workload":"db","endpoints":0}],"ingresses":[` +
+		`{"name":"web","host":"shop.example","path":"/","service":"web","backends":1}]}`
 	// The whole answer is compared, so no environment value can be in it.
 	for _, who := range []string{"viewer", "operator", "admin", "shop-viewer", "shop-operator"} {
 		if got := strings.TrimSpace(p.want(p.signIn(who), "GET", "/api/boxes/shop", "", 200)); got != want {
@@ -80,7 +98,7 @@ func TestEmptyBox(t *testing.T) {
 	t.Parallel()
 	p := newPortal(t, &detailCluster{})
 	got := p.want(p.signIn("viewer"), "GET", "/api/boxes/billing", "", 200)
-	if !strings.Contains(got, `"instances":0,"ready":0,`) || !strings.Contains(got, `"workloads":[],"cronJobs":[]`) {
+	if !strings.Contains(got, `"instances":0,"ready":0,`) || !strings.Contains(got, `"workloads":[],"cronJobs":[],"services":[],"ingresses":[]`) {
 		t.Errorf("empty Box: %s", got)
 	}
 }
@@ -159,7 +177,10 @@ func TestBoxDetailClusterDown(t *testing.T) {
 	if json.Unmarshal([]byte(got), &e) != nil || e.Error.Code != "cluster_unreachable" || strings.Contains(got, "10.1.2.3") {
 		t.Errorf("master down: %s", got)
 	}
-	// Without the CronJobs the page must not claim that there are none.
-	p = newPortal(t, &detailCluster{jobsErr: &sdk.TransportError{Err: errors.New("timeout")}})
-	p.want(p.signIn("viewer"), "GET", "/api/boxes/shop", "", 502)
+	// Without a list the page must not claim that it is empty.
+	down := &sdk.TransportError{Err: errors.New("timeout")}
+	for _, c := range []*detailCluster{{jobsErr: down}, {servicesErr: down}, {ingressesErr: down}} {
+		p := newPortal(t, c)
+		p.want(p.signIn("viewer"), "GET", "/api/boxes/shop", "", 502)
+	}
 }

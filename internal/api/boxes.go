@@ -49,6 +49,30 @@ type BoxDetail struct {
 	Box
 	Workloads []Workload `json:"workloads"`
 	CronJobs  []CronJob  `json:"cronJobs"`
+	Services  []Service  `json:"services"`
+	Ingresses []Ingress  `json:"ingresses"`
+}
+
+// Service is one row of a Box's Services. It does not say which other Boxes
+// may reach the Service: the user may not be allowed to know their names.
+type Service struct {
+	Name       string `json:"name"`
+	Type       string `json:"type"` // ClusterIP or NodePort
+	Protocol   string `json:"protocol"`
+	Port       int    `json:"port"`
+	TargetPort int    `json:"targetPort"`
+	NodePort   int    `json:"nodePort,omitempty"`
+	Workload   string `json:"workload"`
+	Endpoints  int    `json:"endpoints"` // ready instances it reaches
+}
+
+// Ingress is one row of a Box's Ingresses.
+type Ingress struct {
+	Name     string `json:"name"`
+	Host     string `json:"host"`
+	Path     string `json:"path"`
+	Service  string `json:"service"`
+	Backends int    `json:"backends"` // ready instances behind it
 }
 
 // CronJob is one row of a Box's CronJobs.
@@ -108,21 +132,43 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if b == nil {
 		return
 	}
+	// These lists are of every Box.
 	jobs, err := s.Cluster.ListCronJobs(r.Context())
 	if err != nil {
 		clusterError(w, r, err)
 		return
 	}
-	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads)), CronJobs: []CronJob{}}
+	services, err := s.Cluster.ListServices(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	ingresses, err := s.Cluster.ListIngresses(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads)), CronJobs: []CronJob{}, Services: []Service{}, Ingresses: []Ingress{}}
 	out.Box = Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
 		LastOperationPhase: b.LastOperationPhase, UpdatedAt: b.Updated}
 	out.Instances, out.Ready = count(b.Instances)
 	for _, wl := range b.Workloads {
 		out.Workloads = append(out.Workloads, workload(wl))
 	}
-	for _, j := range jobs { // of every Box
+	for _, j := range jobs {
 		if j.Box == b.Name {
 			out.CronJobs = append(out.CronJobs, cronJob(j))
+		}
+	}
+	for _, v := range services {
+		if v.Box == b.Name {
+			out.Services = append(out.Services, Service{Name: v.Name, Type: v.Type, Protocol: v.Protocol, Port: v.Port,
+				TargetPort: v.TargetPort, NodePort: v.NodePort, Workload: v.Workload, Endpoints: v.Endpoints})
+		}
+	}
+	for _, v := range ingresses {
+		if v.Box == b.Name {
+			out.Ingresses = append(out.Ingresses, Ingress{Name: v.Name, Host: v.Host, Path: v.Path, Service: v.Service, Backends: v.Backends})
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
