@@ -2,7 +2,7 @@
 
 A web portal for one [Kontiner](https://github.com/savana-id/kontiner) cluster. The design and the build order are in [PLAN.md](PLAN.md).
 
-**Status: phase 2, in progress.** Users sign in and see the Boxes that they may see. Managing users and showing the activity log are not built yet, so the only user is `admin`. Until phase 2 is finished, the portal listens only on this computer.
+**Status: phase 2 of 8.** Users sign in and see the Boxes that they may see. Admins manage users and read the activity log. The portal listens only on this computer for now: serving others needs HTTPS and the list of allowed addresses, which come with the installer in phase 8.
 
 ## Run it
 
