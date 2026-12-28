@@ -56,6 +56,42 @@ func (s *server) scale(w http.ResponseWriter, r *http.Request, u auth.User) {
 		})
 }
 
+// ImageRequest is the body of POST /api/boxes/{box}/workloads/{workload}/image.
+type ImageRequest struct {
+	Image    string `json:"image"`
+	Revision int64  `json:"revision"` // as in ScaleRequest
+}
+
+// imageName is what Kontiner takes as an image. The master checks it again;
+// here it keeps anything else, such as a pasted password, out of the log.
+var imageName = regexp.MustCompile(`^[a-z0-9][a-z0-9.\-]*(:[0-9]+)?/[a-z0-9._/\-]+(:[A-Za-z0-9._\-]{1,128})?(@sha256:[a-f0-9]{64})?$`)
+
+func (s *server) setImage(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b, wl := s.workload(w, r, u)
+	if wl == nil {
+		return
+	}
+	var req ImageRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	switch {
+	case req.Revision < 1:
+		writeError(w, http.StatusBadRequest, "invalid", "Give the Box's revision.")
+		return
+	case len(req.Image) > 512 || !imageName.MatchString(req.Image):
+		writeError(w, http.StatusBadRequest, "invalid", "Give the image with its registry, such as registry.example/web:1.2 or registry.example/web@sha256:… with all 64 digits.")
+		return
+	case req.Image == wl.Image && req.Revision == b.Revision:
+		writeError(w, http.StatusBadRequest, "invalid", "The workload has this image already.")
+		return
+	}
+	s.change(w, r, u, b, req.Revision, "change image", b.Name+"/"+wl.Name, fmt.Sprintf("image %s -> %s", wl.Image, req.Image),
+		func(ctx context.Context) (*sdk.Result, error) {
+			return s.Cluster.SetImage(ctx, b.Name, wl.Name, req.Image, sdk.PatchOptions{IfRevision: req.Revision})
+		})
+}
+
 // RestartRequest is the body of POST /api/boxes/{box}/workloads/{workload}/restart.
 type RestartRequest struct {
 	Revision int64 `json:"revision"` // as in ScaleRequest

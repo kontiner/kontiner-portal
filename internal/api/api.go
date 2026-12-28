@@ -35,6 +35,7 @@ type Cluster interface {
 	ListVolumes(ctx context.Context) ([]sdk.Volume, error)
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
 	Scale(ctx context.Context, box, workload string, replicas int, o sdk.PatchOptions) (*sdk.Result, error)
+	SetImage(ctx context.Context, box, workload, image string, o sdk.PatchOptions) (*sdk.Result, error)
 	PatchWorkload(ctx context.Context, box, workload string, patch any, o sdk.PatchOptions) (*sdk.Result, error)
 	Rollback(ctx context.Context, box string, toRevision int64, o sdk.ActionOptions) (*sdk.Result, error)
 	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
@@ -82,6 +83,7 @@ func (s *server) routes() []route {
 		{"GET /api/boxes/{box}", viewers, s.getBox},
 		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
 		{"POST /api/boxes/{box}/workloads/{workload}/scale", operators, s.scale},
+		{"POST /api/boxes/{box}/workloads/{workload}/image", operators, s.setImage},
 		{"POST /api/boxes/{box}/workloads/{workload}/restart", operators, s.restart},
 		{"POST /api/boxes/{box}/rollback", operators, s.rollback},
 		{"GET /api/boxes/{box}/operations/{operation}", operators, s.operation},

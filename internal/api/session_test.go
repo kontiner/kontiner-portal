@@ -154,6 +154,7 @@ var routeAccess = map[string][]string{
 	"GET /api/boxes/{box}":                               {"viewer", "operator", "admin"},
 	"GET /api/boxes/{box}/workloads/{workload}":          {"viewer", "operator", "admin"},
 	"POST /api/boxes/{box}/workloads/{workload}/scale":   {"operator", "admin"},
+	"POST /api/boxes/{box}/workloads/{workload}/image":   {"operator", "admin"},
 	"POST /api/boxes/{box}/workloads/{workload}/restart": {"operator", "admin"},
 	"POST /api/boxes/{box}/rollback":                     {"operator", "admin"},
 	"GET /api/boxes/{box}/operations/{operation}":        {"operator", "admin"},
