@@ -51,13 +51,23 @@
 	const shown = $derived(history.data ?? (waiting && before?.path === path ? before.data : undefined));
 	const h = $derived(shown);
 	const at = $derived((i: number) => new Date(h?.start ?? 0).getTime() + i * (h?.step ?? 0) * 1000);
-	const partial = $derived(!!h && h.cpu.partial.length + h.memory.partial.length > 0);
+	const charts = $derived(
+		(
+			[
+				{ kind: 'cpu', name: 'CPU cores', series: h?.cpu },
+				{ kind: 'memory', name: 'RAM', series: h?.memory },
+				{ kind: 'disk', name: 'Disk used', series: h?.disk }
+			] as const
+		).flatMap(({ kind, name, series }) => (series ? [{ kind, name, series }] : []))
+	);
+	const count = $derived(charts[0]?.series.values.length ?? 0);
+	const partial = $derived(charts.some((c) => c.series.partial.length > 0));
 	const cell = (s: UsageSeries, i: number, format: (n: number) => string) => {
 		const v = s.values[i];
 		return v === null ? 'Unknown' : format(v) + (s.partial.includes(i) ? ', partial' : '');
 	};
 	// Only the last hours need no date.
-	const clock = $derived((ms: number) => (h && h.cpu.values.length * h.step < 7 * 3600 && Date.now() - at(0) < 8 * 3600_000 ? formatClock(ms) : formatDayClock(ms)));
+	const clock = $derived((ms: number) => (h && count * h.step < 7 * 3600 && Date.now() - at(0) < 8 * 3600_000 ? formatClock(ms) : formatDayClock(ms)));
 	let open = $state(false);
 </script>
 
@@ -100,8 +110,9 @@
 	</p>
 {:else if h}
 	<div class={['grid gap-4 transition-opacity lg:grid-cols-2', waiting && 'opacity-50']} aria-busy={waiting}>
-		<UsageChart title="CPU cores{what}" kind="cpu" series={h.cpu} {at} {clock} />
-		<UsageChart title="RAM{what}" kind="memory" series={h.memory} {at} {clock} />
+		{#each charts as c (c.kind)}
+			<UsageChart title={c.name + (c.kind === 'disk' ? '' : what)} kind={c.kind} series={c.series} {at} {clock} />
+		{/each}
 	</div>
 	{#if h.averaged}
 		<p class="mt-2 text-sm text-stone-500 dark:text-stone-400">Each value is the average of {formatSpan(h.step)}.</p>
@@ -117,14 +128,13 @@
 			<div class="mt-2 max-h-64 max-w-md overflow-y-auto rounded-lg border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
 				<table class="w-full text-right tabular-nums [&_td]:px-4 [&_td]:py-1 [&_th]:px-4 [&_th]:py-1 [&_th]:font-medium">
 					<thead class="sticky top-0 bg-white text-stone-500 dark:bg-stone-900 dark:text-stone-400">
-						<tr><th scope="col" class="text-left">Time</th><th scope="col">CPU cores</th><th scope="col">RAM</th></tr>
+						<tr><th scope="col" class="text-left">Time</th>{#each charts as c (c.kind)}<th scope="col">{c.name}</th>{/each}</tr>
 					</thead>
 					<tbody>
-						{#each h.cpu.values.map((_, i) => h.cpu.values.length - 1 - i) as i (at(i))}
+						{#each Array.from({ length: count }, (_, back) => count - 1 - back) as i (at(i))}
 							<tr>
 								<th scope="row" class="text-left">{h.averaged ? clock(at(i)) : formatClock(at(i), true)}</th>
-								<td>{cell(h.cpu, i, formatUsedCores)}</td>
-								<td>{cell(h.memory, i, formatBytes)}</td>
+								{#each charts as c (c.kind)}<td>{cell(c.series, i, c.kind === 'cpu' ? formatUsedCores : formatBytes)}</td>{/each}
 							</tr>
 						{/each}
 					</tbody>

@@ -138,7 +138,7 @@
 		items={b.volumes}
 	>
 		{#snippet row(v)}
-			<th scope="row">{v.name}</th>
+			<th scope="row"><a href="/boxes/{name}/volumes/{v.name}" class="hover:underline">{v.name}</a></th>
 			<td class="whitespace-nowrap"><StatusDot status={volumeStatus(v)} /></td>
 			<td class="text-right whitespace-nowrap tabular-nums">{formatVolume(v).used}<small>{formatVolume(v).limit}</small></td>
 			<td>{v.nodes.join(', ')}</td>

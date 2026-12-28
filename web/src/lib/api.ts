@@ -285,7 +285,7 @@ export async function listBoxes(signal?: AbortSignal): Promise<Box[]> {
 export const getBox = (name: string, signal?: AbortSignal) =>
 	call<BoxDetail>('GET', `/api/boxes/${encodeURIComponent(name)}`, undefined, signal);
 
-/** CPU in cores, or memory in bytes, at regular times. */
+/** CPU in cores, or memory or disk in bytes, at regular times. */
 export interface UsageSeries {
 	/** null where the use is not known, 0 where nothing ran. */
 	values: (number | null)[];
@@ -302,21 +302,24 @@ export interface UsageHistory {
 	step: number;
 	/** Each value is the average of the step before it. */
 	averaged: boolean;
-	cpu: UsageSeries;
-	memory: UsageSeries;
+	/** A volume has only disk, and only it and a node have that. */
+	cpu?: UsageSeries;
+	memory?: UsageSeries;
+	disk?: UsageSeries;
 }
 
 /** Up to now, or between two times in the form of Date.toISOString. */
 export type UsageRange = { range: '1h' | '6h' | '24h' | '7d' } | { from: string; to: string };
 
-/** Whose past usage: the workloads of a Box together, one of them, one instance, or the whole host of a node. */
-export type UsageOf = { node: string } | { box: string; workload?: string; instance?: string };
+/** Whose past usage: the workloads of a Box together, one of them, one instance, one volume, or the whole host of a node. */
+export type UsageOf = { node: string } | { box: string; workload?: string; instance?: string; volume?: string };
 
 export function usagePath(of: UsageOf): string {
 	if ('node' in of) return `/api/nodes/${encodeURIComponent(of.node)}/usage`;
 	const box = `/api/boxes/${encodeURIComponent(of.box)}`;
 	if (of.workload !== undefined) return `${box}/workloads/${encodeURIComponent(of.workload)}/usage`;
 	if (of.instance !== undefined) return `${box}/instances/${encodeURIComponent(of.instance)}/usage`;
+	if (of.volume !== undefined) return `${box}/volumes/${encodeURIComponent(of.volume)}/usage`;
 	return `${box}/usage`;
 }
 
