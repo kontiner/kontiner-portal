@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { Button } from 'bits-ui';
 	import Dialog from '#lib/Dialog.svelte';
+	import ImageForm from '#lib/ImageForm.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import RestartForm from '#lib/RestartForm.svelte';
 	import ScaleForm from '#lib/ScaleForm.svelte';
@@ -29,10 +30,11 @@
 	const w = $derived(workload.data);
 	let scaling = $state(false);
 	let restarting = $state(false);
+	let imaging = $state(false);
 	let opened = $state(0); // each time, the form starts afresh
 	$effect(() => {
 		void [box, name]; // another workload closes the form of this one
-		scaling = restarting = false;
+		scaling = restarting = imaging = false;
 	});
 </script>
 
@@ -46,8 +48,9 @@
 </nav>
 <div class="mt-1 mb-4 flex flex-wrap items-center gap-3">
 	<h1 class="text-xl font-semibold break-all">{name}</h1>
-	<div class="ml-auto flex gap-3">
+	<div class="ml-auto flex flex-wrap gap-3">
 		{#if w && !w.plugin && mayChange(session.user, box)}
+			<Button.Root onclick={() => { opened++; imaging = true; }} class={button}>Change image</Button.Root>
 			<Button.Root onclick={() => { opened++; scaling = true; }} class={button}>Change replicas</Button.Root>
 			<Button.Root onclick={() => { opened++; restarting = true; }} disabled={w.replicas === 0} class={button}>Restart</Button.Root>
 		{/if}
@@ -104,6 +107,9 @@
 {#if w}
 	<Dialog bind:open={scaling} title="Change the replicas of {name}">
 		{#key opened}<ScaleForm {workload} onclose={() => (scaling = false)} />{/key}
+	</Dialog>
+	<Dialog bind:open={imaging} title="Change the image of {name}">
+		{#key opened}<ImageForm {workload} onclose={() => (imaging = false)} />{/key}
 	</Dialog>
 	<Dialog bind:open={restarting} title="Restart {name}?">
 		{#key opened}<RestartForm {workload} onclose={() => (restarting = false)} />{/key}

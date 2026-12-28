@@ -41,7 +41,7 @@ func (c *changingCluster) GetBox(_ context.Context, name string) (*sdk.Box, erro
 	if !slices.Contains([]string{"shop", "billing", "portal", "plugin-vault"}, name) {
 		return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 	}
-	return &sdk.Box{Name: name, Revision: c.revision, Workloads: []sdk.Workload{{Box: name, Name: "web", Replicas: c.replicas}}}, nil
+	return &sdk.Box{Name: name, Revision: c.revision, Workloads: []sdk.Workload{{Box: name, Name: "web", Image: "registry.example/web:1", Replicas: c.replicas}}}, nil
 }
 
 func (c *changingCluster) Scale(_ context.Context, box, workload string, replicas int, o sdk.PatchOptions) (*sdk.Result, error) {
@@ -59,6 +59,25 @@ func (c *changingCluster) Scale(_ context.Context, box, workload string, replica
 	}
 	c.revision++
 	c.replicas = replicas
+	res := &sdk.Result{OperationID: fmt.Sprintf("op-%d", c.revision), Box: box, Revision: c.revision, Phase: sdk.PhaseRunning, Changed: true}
+	c.operations[res.OperationID] = res
+	return res, nil
+}
+
+func (c *changingCluster) SetImage(_ context.Context, box, workload, image string, o sdk.PatchOptions) (*sdk.Result, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls = append(c.calls, fmt.Sprintf("%s/%s %s if %d", box, workload, image, o.IfRevision))
+	if c.race != nil {
+		c.race()
+	}
+	if c.scaleErr != nil {
+		return nil, c.scaleErr
+	}
+	if o.IfRevision != 0 && o.IfRevision != c.revision {
+		return nil, &sdk.APIError{Status: 412, Code: "conflict", Message: "stale revision"}
+	}
+	c.revision++
 	res := &sdk.Result{OperationID: fmt.Sprintf("op-%d", c.revision), Box: box, Revision: c.revision, Phase: sdk.PhaseRunning, Changed: true}
 	c.operations[res.OperationID] = res
 	return res, nil
@@ -135,7 +154,7 @@ func scaled(t *testing.T, l audit.Log) []string {
 	}
 	var out []string
 	for _, e := range slices.Backward(entries) {
-		if e.Action == "scale" || e.Action == "roll back" || e.Action == "restart" {
+		if slices.Contains([]string{"scale", "roll back", "restart", "change image"}, e.Action) {
 			if e.Source != "127.0.0.1" || e.At.IsZero() {
 				t.Errorf("entry %+v", e)
 			}
@@ -565,4 +584,110 @@ func TestRestartNotAllowed(t *testing.T) {
 	}
 	cluster.set(func() { cluster.scaleErr = nil })
 	p.want(p.signIn("admin"), "POST", "/api/boxes/portal/workloads/web/restart", body, 202)
+}
+
+const imageWeb = "/api/boxes/shop/workloads/web/image"
+
+func TestSetImage(t *testing.T) {
+	t.Parallel()
+	digest := "@sha256:" + strings.Repeat("0a", 32)
+	for i, image := range []string{"registry.example/web:2", "registry.example:5000/team/web" + digest, "registry.example/web:2" + digest} {
+		who := []string{"operator", "admin", "shop-operator"}[i]
+		for phase, result := range map[string]string{sdk.PhaseSucceeded: "succeeded", sdk.PhaseFailed: "failed"} {
+			cluster := newChanging()
+			p := newPortal(t, cluster)
+			go Follow(t.Context(), cluster, p.cfg.Log, 5*time.Millisecond)
+			if got := strings.TrimSpace(p.want(p.signIn(who), "POST", imageWeb, `{"image":"`+image+`","revision":4}`, 202)); got != `{"operation":"op-5"}` {
+				t.Errorf("%s: %s", who, got)
+			}
+			if want := []string{"shop/web " + image + " if 4"}; !slices.Equal(cluster.calls, want) {
+				t.Errorf("%s: the master got %q, want %q", who, cluster.calls, want)
+			}
+			change := ": image registry.example/web:1 -> " + image
+			eventually(t, p.cfg.Log, who+" shop/web started"+change)
+			cluster.set(func() { cluster.operations["op-5"].Phase = phase })
+			eventually(t, p.cfg.Log, who+" shop/web started"+change, who+" shop/web "+result+change)
+			entries, err := p.cfg.Log.List(t.Context(), 100, 0, "")
+			if err != nil || entries[0].Action != "change image" || entries[1].Action != "change image" {
+				t.Errorf("%s: %+v %v", who, entries, err)
+			}
+		}
+	}
+}
+
+func TestSetImageConflict(t *testing.T) {
+	t.Parallel()
+	cluster := newChanging()
+	p := newPortal(t, cluster)
+	c := p.signIn("operator")
+	// The same image as now, but the user saw another one before.
+	for _, image := range []string{"registry.example/web:2", "registry.example/web:1"} {
+		if got := code(t, p.want(c, "POST", imageWeb, `{"image":"`+image+`","revision":3}`, 409)); got != "box_changed" {
+			t.Error(got)
+		}
+	}
+	if len(cluster.calls) != 0 {
+		t.Errorf("the master got %q", cluster.calls)
+	}
+	cluster.set(func() { cluster.race = func() { cluster.revision = 5 } }) // faster by a moment
+	if got := code(t, p.want(c, "POST", imageWeb, `{"image":"registry.example/web:2","revision":4}`, 409)); got != "box_changed" {
+		t.Error(got)
+	}
+	if len(cluster.operations) != 1 { // op-billing
+		t.Errorf("operations: %v", cluster.operations)
+	}
+}
+
+func TestSetImageNotAllowed(t *testing.T) {
+	t.Parallel()
+	cluster := newChanging()
+	p := newPortal(t, cluster)
+	const body = `{"image":"registry.example/web:2","revision":4}`
+	for _, x := range []struct {
+		who, workload string
+		status        int
+		code          string
+	}{
+		{"viewer", "shop/workloads/web", 403, "forbidden"}, {"shop-viewer", "shop/workloads/web", 403, "forbidden"},
+		{"new-admin", "shop/workloads/web", 403, "password_change_required"},
+		{"shop-operator", "billing/workloads/web", 404, "not_found"}, {"operator", "ghost/workloads/web", 404, "not_found"},
+		{"operator", "shop/workloads/ghost", 404, "not_found"}, {"operator", "portal/workloads/web", 403, "forbidden"},
+		{"operator", "plugin-vault/workloads/web", 403, "plugin_managed"}, {"admin", "plugin-vault/workloads/web", 403, "plugin_managed"},
+	} {
+		if got := code(t, p.want(p.signIn(x.who), "POST", "/api/boxes/"+x.workload+"/image", body, x.status)); got != x.code {
+			t.Errorf("%s, %s: %s, want %s", x.who, x.workload, got, x.code)
+		}
+	}
+	p.want(p.browser(), "POST", imageWeb, body, 401)
+	if len(cluster.calls) != 0 {
+		t.Errorf("the master got %q", cluster.calls)
+	}
+	// A plugin's agent in another Box, as the master refuses it.
+	cluster.set(func() {
+		cluster.scaleErr = &sdk.APIError{Status: 400, Code: "invalid", Message: "workload web is the agent of plugin vault, which manages it"}
+	})
+	if got := code(t, p.want(p.signIn("operator"), "POST", imageWeb, body, 403)); got != "plugin_managed" {
+		t.Error(got)
+	}
+	cluster.set(func() { cluster.scaleErr = nil })
+	p.want(p.signIn("admin"), "POST", "/api/boxes/portal/workloads/web/image", body, 202)
+}
+
+func TestSetImageInvalid(t *testing.T) {
+	t.Parallel()
+	cluster := newChanging()
+	p := newPortal(t, cluster)
+	c := p.signIn("operator")
+	for _, image := range []string{"", " ", "web", "web:2", "nginx:latest", "registry.example/web:", "registry.example/web:2 ", "registry.example/web:a b", `registry.example/web:2\nx`,
+		"https://registry.example/web:2", "user:dummy-Passw0rd@registry.example/web:2", "registry.example/web@sha256:0a", "registry.example/web@sha256:" + strings.Repeat("0A", 32),
+		"registry.example/web:" + strings.Repeat("a", 129), "registry.example/" + strings.Repeat("a", 512), "registry.example/web:1"} {
+		p.want(c, "POST", imageWeb, `{"image":"`+image+`","revision":4}`, 400)
+	}
+	for _, body := range []string{``, `{}`, `{"image":"registry.example/web:2"}`, `{"image":"registry.example/web:2","revision":0}`, `{"image":"registry.example/web:2","revision":4,"replicas":1}`} {
+		p.want(c, "POST", imageWeb, body, 400)
+	}
+	if len(cluster.calls) != 0 {
+		t.Errorf("the master got %q", cluster.calls)
+	}
+	eventually(t, p.cfg.Log) // nothing that was typed is in the log
 }
