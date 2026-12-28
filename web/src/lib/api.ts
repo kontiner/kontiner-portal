@@ -482,6 +482,17 @@ export const cordonNode = (node: string) => call<void>('POST', `/api/nodes/${enc
 export const uncordonNode = (node: string, endDrain: boolean) =>
 	call<void>('POST', `/api/nodes/${encodeURIComponent(node)}/uncordon`, { endDrain });
 
+export interface VolumeStatus {
+	status: 'Ready' | 'Creating' | 'Missing';
+	nodes: string[];
+}
+
+/** Asks a node to create a volume. `size`, in bytes, is only checked against its free disk. */
+export const createVolume = (name: string, node: string, size: number) => call<void>('POST', '/api/volumes', { name, node, size });
+
+export const getVolume = (name: string, signal?: AbortSignal) =>
+	call<VolumeStatus>('GET', `/api/volumes/${encodeURIComponent(name)}`, undefined, signal);
+
 /** What a drain does to an instance. */
 export interface DrainInstance {
 	id: string;

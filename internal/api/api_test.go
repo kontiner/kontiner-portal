@@ -45,7 +45,10 @@ func (f fakeCluster) ListCronJobs(context.Context) ([]sdk.CronJob, error)  { ret
 func (f fakeCluster) ListServices(context.Context) ([]sdk.Service, error)  { return nil, f.err }
 func (f fakeCluster) ListIngresses(context.Context) ([]sdk.Ingress, error) { return nil, f.err }
 func (f fakeCluster) ListVolumes(context.Context) ([]sdk.Volume, error)    { return nil, f.err }
-func (f fakeCluster) ListNodes(context.Context) ([]sdk.Node, error)        { return f.nodes, f.err }
+func (f fakeCluster) CreateVolume(context.Context, string, string) (*sdk.VolumeRequest, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+func (f fakeCluster) ListNodes(context.Context) ([]sdk.Node, error) { return f.nodes, f.err }
 func (f fakeCluster) Apply(context.Context, []byte, sdk.ApplyOptions) (*sdk.Result, error) {
 	return nil, &sdk.APIError{Status: 400, Code: "invalid"}
 }

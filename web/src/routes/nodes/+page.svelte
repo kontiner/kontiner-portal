@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { Button } from 'bits-ui';
+	import Dialog from '#lib/Dialog.svelte';
 	import NodeUsageCell from '#lib/NodeUsageCell.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
+	import VolumeForm from '#lib/VolumeForm.svelte';
 	import { ApiError, listNodes } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { load, seesNodes, session } from '#lib/session.svelte.ts';
@@ -26,6 +28,8 @@
 	$effect(() => {
 		if (allowed) return nodes.start();
 	});
+
+	let creating = $state(false);
 </script>
 
 <svelte:head><title>Nodes · Kontiner Portal</title></svelte:head>
@@ -33,9 +37,15 @@
 {#if !allowed}
 	<p class="text-sm">Only users who may see every Box can see the nodes.</p>
 {:else}
-	<div class="flex justify-end">
+	<div class="flex flex-wrap justify-end gap-3">
+		{#if nodes.data?.length && session.user?.role === 'admin'}
+			<Button.Root onclick={() => (creating = true)} class={button}>Create volume</Button.Root>
+		{/if}
 		<Button.Root onclick={() => nodes.load()} class={button}>Refresh</Button.Root>
 	</div>
+	<Dialog bind:open={creating} title="Create a volume">
+		<VolumeForm {nodes} onclose={() => (creating = false)} />
+	</Dialog>
 	<Problem problem={nodes.problem} loadedAt={nodes.data && nodes.loadedAt} />
 	{#if nodes.data}
 		<Table

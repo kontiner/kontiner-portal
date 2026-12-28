@@ -34,6 +34,7 @@ type Cluster interface {
 	ListServices(ctx context.Context) ([]sdk.Service, error)
 	ListIngresses(ctx context.Context) ([]sdk.Ingress, error)
 	ListVolumes(ctx context.Context) ([]sdk.Volume, error)
+	CreateVolume(ctx context.Context, name, node string) (*sdk.VolumeRequest, error)
 	ListSecrets(ctx context.Context, box string) ([]sdk.SecretMetadata, error)
 	ListConfigs(ctx context.Context) ([]sdk.ConfigSummary, error)
 	GetConfig(ctx context.Context, box, name string) (*sdk.BoxConfig, error)
@@ -141,6 +142,8 @@ func (s *server) routes() []route {
 		{"GET /api/nodes/{node}/drain", admins, s.drainStatus},
 		{"GET /api/nodes/{node}/drain/preview", admins, s.previewDrain},
 		{"POST /api/nodes/{node}/drain", admins, s.drain},
+		{"POST /api/volumes", admins, s.createVolume},
+		{"GET /api/volumes/{volume}", admins, s.volumeStatus},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},
 		{"PUT /api/users/{name}", admins, s.changeUser},
