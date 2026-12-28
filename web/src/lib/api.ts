@@ -309,10 +309,11 @@ export interface UsageHistory {
 /** Up to now, or between two times in the form of Date.toISOString. */
 export type UsageRange = { range: '1h' | '6h' | '24h' | '7d' } | { from: string; to: string };
 
-/** Whose past usage: the workloads of a Box together, one of them, or one instance. */
-export type UsageOf = { box: string; workload?: string; instance?: string };
+/** Whose past usage: the workloads of a Box together, one of them, one instance, or the whole host of a node. */
+export type UsageOf = { node: string } | { box: string; workload?: string; instance?: string };
 
 export function usagePath(of: UsageOf): string {
+	if ('node' in of) return `/api/nodes/${encodeURIComponent(of.node)}/usage`;
 	const box = `/api/boxes/${encodeURIComponent(of.box)}`;
 	if (of.workload !== undefined) return `${box}/workloads/${encodeURIComponent(of.workload)}/usage`;
 	if (of.instance !== undefined) return `${box}/instances/${encodeURIComponent(of.instance)}/usage`;
