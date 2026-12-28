@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { boxStatus, instanceStatus, lastRunStatus, volumeStatus, workloadStatus } from './status.ts';
+import { boxStatus, instanceStatus, lastRunStatus, nodeStatus, volumeStatus, workloadStatus } from './status.ts';
 
 it.each([
 	[2, 2, 'Succeeded', 'Ready'],
@@ -47,3 +47,13 @@ it.each([
 	['Creating', 'busy'],
 	['Missing', 'bad']
 ])('volume %s is %s', (status, tone) => expect(volumeStatus({ status }).tone).toBe(tone));
+
+it.each([
+	[{}, 'Ready', 'good'],
+	[{ cordoned: true, draining: true }, 'Ready, draining, cordoned', 'busy'],
+	[{ diskPressure: true }, 'Ready, disk almost full', 'bad'],
+	[{ ready: false, fenced: true }, 'Not ready, fenced', 'bad']
+])('node %j: %s', (node, label, tone) => {
+	const base = { ready: true, fenced: false, draining: false, cordoned: false, diskPressure: false };
+	expect(nodeStatus({ ...base, ...node })).toEqual({ label, tone });
+});
