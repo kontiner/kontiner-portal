@@ -22,8 +22,25 @@ export interface Workload {
 	ready: number;
 }
 
+export interface CronJob {
+	name: string;
+	schedule: string;
+	/** Of the schedule. */
+	timeZone: string;
+	suspend: boolean;
+	/** Runs in progress. */
+	active: number;
+	/** Why a due run has not started yet, or ''. */
+	waiting: string;
+	/** Missing when no run is planned. */
+	next?: string;
+	/** The latest run; missing before the first one. */
+	last?: { phase: string; scheduled: string; reason: string };
+}
+
 export interface BoxDetail extends Box {
 	workloads: Workload[];
+	cronJobs: CronJob[];
 }
 
 export interface Instance {

@@ -5,7 +5,7 @@
 	import StatusDot from '#lib/StatusDot.svelte';
 	import { getBox } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
-	import { boxStatus, workloadStatus } from '#lib/status.ts';
+	import { boxStatus, lastRunStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
 
@@ -66,6 +66,45 @@
 							<td class="px-4 py-2 whitespace-nowrap"><StatusDot status={workloadStatus(w)} /></td>
 							<td class="px-4 py-2 text-right tabular-nums">{w.ready}/{w.replicas}</td>
 							<td class="px-4 py-2 break-all">{w.image}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	{/if}
+
+	<h2 class="mt-6 mb-2 font-semibold">CronJobs</h2>
+	{#if b.cronJobs.length === 0}
+		<p class="text-sm text-stone-500 dark:text-stone-400">This Box has no CronJobs.</p>
+	{:else}
+		<div class="overflow-x-auto rounded-lg border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
+			<table class="w-full text-left text-sm">
+				<thead class="border-b border-stone-200 text-stone-500 dark:border-stone-800 dark:text-stone-400">
+					<tr>
+						<th scope="col" class="px-4 py-2 font-medium">Name</th>
+						<th scope="col" class="px-4 py-2 font-medium">Schedule</th>
+						<th scope="col" class="px-4 py-2 font-medium">Last run</th>
+						<th scope="col" class="px-4 py-2 font-medium">Next run</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-stone-100 dark:divide-stone-800 [&_small]:block [&_small]:text-xs [&_small]:text-stone-500 dark:[&_small]:text-stone-400">
+					{#each b.cronJobs as j (j.name)}
+						<tr class="align-top">
+							<th scope="row" class="px-4 py-2 font-medium">{j.name}</th>
+							<td class="px-4 py-2 whitespace-nowrap"><code>{j.schedule}</code><small>{j.timeZone}</small></td>
+							<td class="px-4 py-2">
+								{#if j.last}
+									<StatusDot status={lastRunStatus(j.last)} />
+									<small>{formatDateTime(j.last.scheduled)}, {formatAgo(j.last.scheduled, box.now)}</small>
+									{#if j.last.reason}<small>{j.last.reason}</small>{/if}
+								{:else}
+									No runs yet
+								{/if}
+							</td>
+							<td class="px-4 py-2">
+								{#if j.suspend}Suspended{:else if j.next}{formatDateTime(j.next)}{:else}None planned{/if}
+								{#if j.waiting}<small>Waiting: {j.waiting}</small>{/if}
+							</td>
 						</tr>
 					{/each}
 				</tbody>
