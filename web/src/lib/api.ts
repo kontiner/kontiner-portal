@@ -11,6 +11,21 @@ export interface Box {
 	updatedAt: string;
 }
 
+/** One row of a Box's workloads. */
+export interface Workload {
+	name: string;
+	image: string;
+	/** Wanted. */
+	replicas: number;
+	/** Placed. */
+	instances: number;
+	ready: number;
+}
+
+export interface BoxDetail extends Box {
+	workloads: Workload[];
+}
+
 export type Role = 'viewer' | 'operator' | 'admin';
 
 export interface User {
@@ -117,6 +132,9 @@ export const changePassword = (current: string, next: string) =>
 export async function listBoxes(signal?: AbortSignal): Promise<Box[]> {
 	return (await call<{ items: Box[] }>('GET', '/api/boxes', undefined, signal)).items;
 }
+
+export const getBox = (name: string, signal?: AbortSignal) =>
+	call<BoxDetail>('GET', `/api/boxes/${encodeURIComponent(name)}`, undefined, signal);
 
 export async function listUsers(signal?: AbortSignal): Promise<Account[]> {
 	return (await call<{ items: Account[] }>('GET', '/api/users', undefined, signal)).items;

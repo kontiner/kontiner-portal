@@ -1,4 +1,4 @@
-import type { Box } from './api.ts';
+import type { Box, Workload } from './api.ts';
 
 export type Tone = 'good' | 'busy' | 'bad';
 
@@ -20,5 +20,11 @@ export function boxStatus(
 	if (b.lastOperationPhase === 'Failed') return { label: 'Last change failed', tone: 'bad' };
 	if (b.lastOperationPhase === 'Aborted') return { label: 'Last change aborted', tone: 'busy' };
 	if (b.instances === 0) return { label: 'No instances', tone: 'busy' };
+	return { label: 'Ready', tone: 'good' };
+}
+
+export function workloadStatus(w: Pick<Workload, 'replicas' | 'ready'>): Status {
+	if (w.replicas === 0) return { label: 'Scaled to 0', tone: 'busy' };
+	if (w.ready < w.replicas) return { label: 'Not ready', tone: 'bad' };
 	return { label: 'Ready', tone: 'good' };
 }
