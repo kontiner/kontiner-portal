@@ -138,3 +138,20 @@ export const deleteUser = (name: string) => call<void>('DELETE', userPath(name))
 export async function resetPassword(name: string): Promise<string> {
 	return (await call<{ password: string }>('POST', `${userPath(name)}/password`)).password;
 }
+
+/** One line of the activity log. */
+export interface Activity {
+	id: number;
+	at: string;
+	user: string;
+	action: string;
+	target: string;
+	result: string;
+	/** The client's address; '' for a command on the server. */
+	source: string;
+}
+
+/** Newest first. before continues after that entry; user keeps to one user. */
+export function listActivity(user: string, before = 0): Promise<{ items: Activity[]; more: boolean }> {
+	return call('GET', `/api/activity?${new URLSearchParams({ user, before: String(before) })}`);
+}

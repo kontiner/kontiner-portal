@@ -9,7 +9,8 @@
 
 	const pages = [
 		{ path: '/', name: 'Boxes' },
-		{ path: '/users', name: 'Users' }
+		{ path: '/users', name: 'Users' },
+		{ path: '/activity', name: 'Activity' }
 	];
 
 	let { children }: LayoutProps = $props();
