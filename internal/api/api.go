@@ -35,6 +35,10 @@ type Cluster interface {
 	ListIngresses(ctx context.Context) ([]sdk.Ingress, error)
 	ListVolumes(ctx context.Context) ([]sdk.Volume, error)
 	ListSecrets(ctx context.Context, box string) ([]sdk.SecretMetadata, error)
+	ListConfigs(ctx context.Context) ([]sdk.ConfigSummary, error)
+	GetConfig(ctx context.Context, box, name string) (*sdk.BoxConfig, error)
+	SetConfigAt(ctx context.Context, box, name, version string, data map[string]string) (*sdk.ConfigChange, error)
+	DeleteConfigAt(ctx context.Context, box, name, version string) error
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
 	Apply(ctx context.Context, manifest []byte, o sdk.ApplyOptions) (*sdk.Result, error)
 	PreviewApply(ctx context.Context, manifest []byte) (*sdk.ApplyPreview, error)
@@ -106,6 +110,10 @@ func (s *server) routes() []route {
 		{"POST /api/boxes/{box}/rollback", operators, s.rollback},
 		{"GET /api/boxes/{box}/operations/{operation}", operators, s.operation},
 		{"GET /api/boxes/{box}/secrets", viewers, s.listSecrets},
+		{"GET /api/boxes/{box}/configs", viewers, s.listConfigs},
+		{"POST /api/boxes/{box}/configs/{config}", operators, s.setConfig},
+		{"DELETE /api/boxes/{box}/configs/{config}", operators, s.deleteConfig},
+		{"POST /api/boxes/{box}/configs/{config}/reveal", operators, s.revealKey},
 		{"GET /api/boxes/{box}/instances/{instance}", viewers, s.getInstance},
 		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},
 		{"GET /api/boxes/{box}/revisions", viewers, s.history},

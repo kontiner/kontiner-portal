@@ -187,13 +187,17 @@ func (s *server) setEnvironment(w http.ResponseWriter, r *http.Request, u auth.U
 			return nil, errPlugin
 		}
 		res, err := s.Cluster.PatchWorkload(ctx, b.Name, wl.Name, map[string]any{"env": env}, sdk.PatchOptions{IfRevision: req.Revision})
-		return res, withoutValues(err, env)
+		values := make([]string, 0, len(env))
+		for _, e := range env {
+			values = append(values, e.Value)
+		}
+		return res, withoutValues(err, "the environment was refused", values)
 	})
 }
 
-// withoutValues keeps the values of env out of the master's words, which go to
+// withoutValues keeps values out of the master's words, which go to
 // the user and to the portal's log. Kontiner writes only names today.
-func withoutValues(err error, env []sdk.EnvVar) error {
+func withoutValues(err error, instead string, values []string) error {
 	var api *sdk.APIError
 	if !errors.As(err, &api) {
 		return err
@@ -202,10 +206,10 @@ func withoutValues(err error, env []sdk.EnvVar) error {
 	if strings.Contains(text, agentOfPlugin) { // change only looks for this; a value such as "1" can be in it
 		return err
 	}
-	if !slices.ContainsFunc(env, func(e sdk.EnvVar) bool { return e.Value != "" && strings.Contains(text, e.Value) }) {
+	if !slices.ContainsFunc(values, func(v string) bool { return v != "" && strings.Contains(text, v) }) {
 		return err
 	}
 	clean := *api
-	clean.Message, clean.Problems = "the environment was refused", nil
+	clean.Message, clean.Problems = instead, nil
 	return &clean
 }

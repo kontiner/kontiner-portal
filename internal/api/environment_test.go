@@ -240,7 +240,7 @@ func TestEnvironmentErrorsWithoutValues(t *testing.T) {
 		t.Errorf("the portal's log: %s", got)
 	}
 	names := &sdk.APIError{Status: 400, Code: "invalid", Problems: []string{"env A is set twice"}}
-	if err := withoutValues(names, []sdk.EnvVar{{Name: "A"}, {Name: "B", Value: hidden}}); err != error(names) {
+	if err := withoutValues(names, "refused", []string{"", hidden}); err != error(names) {
 		t.Errorf("an error without values became %v", err)
 	}
 }
