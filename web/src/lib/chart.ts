@@ -1,5 +1,5 @@
-/** What a chart shows: cores of CPU, or bytes of memory. */
-export type Kind = 'cpu' | 'memory';
+/** What a chart shows: cores of CPU, or bytes of memory or disk. */
+export type Kind = 'cpu' | 'memory' | 'disk';
 
 /** Round values from 0 to at least max, two to five steps apart. */
 export function ticks(max: number, kind: Kind): number[] {

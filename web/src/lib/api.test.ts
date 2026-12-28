@@ -59,5 +59,6 @@ it('asks for the usage of one thing', () => {
 	expect(usagePath({ node: 'w1' })).toBe('/api/nodes/w1/usage');
 	expect(usagePath({ box: 'shop' })).toBe('/api/boxes/shop/usage');
 	expect(usagePath({ box: 'shop', workload: 'web' })).toBe('/api/boxes/shop/workloads/web/usage');
+	expect(usagePath({ box: 'shop', volume: 'data' })).toBe('/api/boxes/shop/volumes/data/usage');
 	expect(usagePath({ box: 'shop', instance: '../a?b' })).toBe('/api/boxes/shop/instances/..%2Fa%3Fb/usage');
 });

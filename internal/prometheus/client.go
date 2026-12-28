@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,67 +92,82 @@ type Series struct {
 	Partial []int
 }
 
+// Usage is what was used over a Range: cores of CPU, and bytes of memory and
+// disk. What was not asked for has no Values.
+type Usage struct{ CPU, Memory, Disk Series }
+
 // Usage returns the CPU use in cores and the memory use in bytes of one
 // workload of a Box, or of all of them when workload is empty. CronJob runs are
 // left out.
-func (p *Client) Usage(ctx context.Context, box, workload string, r Range) (cpu, memory Series, err error) {
-	return p.ask(ctx, usageQuery(box, workload, r), r)
+func (p *Client) Usage(ctx context.Context, box, workload string, r Range) (Usage, error) {
+	return p.ask(ctx, usageQuery(box, workload, r), r, "cpu", "memory")
 }
 
 // Instance returns the same of one instance of a Box, which can be of a CronJob.
 // There is no value for the time that it did not run or did not report.
-func (p *Client) Instance(ctx context.Context, box, id string, r Range) (cpu, memory Series, err error) {
-	return p.ask(ctx, instanceQuery(box, id, r), r)
+func (p *Client) Instance(ctx context.Context, box, id string, r Range) (Usage, error) {
+	return p.ask(ctx, instanceQuery(box, id, r), r, "cpu", "memory")
 }
 
-// Node returns the same of a node's whole host, with what runs beside Kontiner.
+// Node returns the same of a node's whole host, with what runs beside Kontiner,
+// and the disk use of the filesystem of its worker's data directory.
 // There is no value for the time that its worker did not report.
-func (p *Client) Node(ctx context.Context, name string, r Range) (cpu, memory Series, err error) {
-	return p.ask(ctx, nodeQuery(name, r), r)
+func (p *Client) Node(ctx context.Context, name string, r Range) (Usage, error) {
+	return p.ask(ctx, nodeQuery(name, r), r, "cpu", "memory", "disk")
 }
 
-// ask runs a query for series that have the label what, see usageQuery.
-func (p *Client) ask(ctx context.Context, query string, r Range) (cpu, memory Series, err error) {
+// Volume returns the disk use of the copy of a volume on one node. There is no
+// value for the time that the copy was not there or was not measured.
+func (p *Client) Volume(ctx context.Context, name, node string, r Range) (Usage, error) {
+	return p.ask(ctx, volumeQuery(name, node, r), r, "disk")
+}
+
+// ask runs a query for the named series, told apart by the label what. "NAME
+// missing" is where instances are missing from NAME, see usageQuery.
+func (p *Client) ask(ctx context.Context, query string, r Range, names ...string) (u Usage, err error) {
 	form := url.Values{"query": {query}, "start": {unix(r.Start)}, "end": {unix(r.End)},
 		"step": {strconv.FormatFloat(r.Step.Seconds(), 'f', -1, 64)}, "timeout": {timeout.String()}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.query, strings.NewReader(form.Encode()))
 	if err != nil {
-		return cpu, memory, err
+		return u, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	res, err := p.client.Do(req)
 	if err != nil {
-		return cpu, memory, err
+		return u, err
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
 	if err != nil {
-		return cpu, memory, err
+		return u, err
 	}
 	var a answer
 	if err := json.Unmarshal(raw, &a); err != nil || a.Status != "success" || a.Data.Type != "matrix" {
-		return cpu, memory, fmt.Errorf("Prometheus answered with status %d: %.200q", res.StatusCode, a.Error)
+		return u, fmt.Errorf("Prometheus answered with status %d: %.200q", res.StatusCode, a.Error)
 	}
-	cpu.Values, memory.Values = make([]*float64, r.points()), make([]*float64, r.points())
+	all := map[string]*Series{"cpu": &u.CPU, "memory": &u.Memory, "disk": &u.Disk}
+	for _, name := range names {
+		all[name].Values = make([]*float64, r.points())
+	}
 	for _, s := range a.Data.Result {
+		name, missing := strings.CutSuffix(s.Metric["what"], " missing")
+		if !slices.Contains(names, name) {
+			continue
+		}
+		to := all[name]
 		for _, v := range s.Values {
 			i := int(math.Round((v.at - float64(r.Start.Unix())) / r.Step.Seconds()))
 			if i < 0 || i >= r.points() || math.IsNaN(v.value) || math.IsInf(v.value, 0) {
 				continue
 			}
-			switch s.Metric["what"] {
-			case "cpu":
-				cpu.Values[i] = &v.value
-			case "memory":
-				memory.Values[i] = &v.value
-			case "cpu missing":
-				cpu.Partial = append(cpu.Partial, i)
-			case "memory missing":
-				memory.Partial = append(memory.Partial, i)
+			if missing {
+				to.Partial = append(to.Partial, i)
+			} else {
+				to.Values[i] = &v.value
 			}
 		}
 	}
-	return cpu, memory, nil
+	return u, nil
 }
 
 func unix(t time.Time) string { return strconv.FormatInt(t.Unix(), 10) }
@@ -221,7 +237,15 @@ func instanceQuery(box, id string, r Range) string {
 func nodeQuery(name string, r Range) string {
 	of := job + `,worker=` + strconv.Quote(name)
 	return label(over(r, "avg_over_time", `max(kontiner_worker_host_cpu_used_cores{`+of+`})`), "cpu") + " or " +
-		label(over(r, "avg_over_time", `max(kontiner_worker_host_memory_used_bytes{`+of+`})`), "memory")
+		label(over(r, "avg_over_time", `max(kontiner_worker_host_memory_used_bytes{`+of+`})`), "memory") + " or " +
+		// The master repeats what was free on a silent worker, but not the size.
+		label(over(r, "avg_over_time", `clamp_min(max(kontiner_worker_disk_size_bytes{`+of+`}) - max(kontiner_worker_reported_disk_free_bytes{`+of+`}), 0)`), "disk")
+}
+
+// volumeQuery is of one node: after a move, an old copy can stay on another.
+func volumeQuery(name, node string, r Range) string {
+	of := job + `,worker=` + strconv.Quote(node) + `,volume=` + strconv.Quote(name)
+	return label(over(r, "avg_over_time", `max(kontiner_volume_used_bytes{`+of+`})`), "disk")
 }
 
 // job selects only what the master itself reports: an application that

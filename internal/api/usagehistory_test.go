@@ -154,7 +154,7 @@ func TestUsageHistoryWithoutData(t *testing.T) {
 	srv.Close()
 	down("stopped")
 	// Prometheus is optional.
-	if body := strings.TrimSpace(newOff(t, p).want(c, "GET", path, "", 200)); body != `{"on":false,"step":0,"averaged":false,"cpu":{"values":[],"partial":[]},"memory":{"values":[],"partial":[]}}` {
+	if body := strings.TrimSpace(newOff(t, p).want(c, "GET", path, "", 200)); body != `{"on":false,"step":0,"averaged":false}` {
 		t.Errorf("off: %s", body)
 	}
 }
@@ -489,5 +489,108 @@ func TestUsageOfANode(t *testing.T) {
 	p.want(c, "GET", "/api/nodes", "", 200)
 	if h := usageOf(t, newOff(t, p).want(c, "GET", path, "", 200)); h.On {
 		t.Error("on without Prometheus")
+	}
+}
+
+func TestDiskOfANode(t *testing.T) {
+	t.Parallel()
+	prom := &fakeProm{status: 200, body: `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"what":"disk"},"values":[[END,"0"]]}]}}`}
+	srv := httptest.NewServer(prom)
+	defer srv.Close()
+	p := withHistory(t, fakeCluster{nodes: []sdk.Node{{Name: "w1"}}}, srv.URL)
+	h := usageOf(t, p.want(p.signIn("viewer"), "GET", "/api/nodes/w1/usage", "", 200))
+	if len(h.Disk.Values) != 121 || known(h.Disk) != 1 || *h.Disk.Values[120] != 0 { // measured, and empty
+		t.Errorf("%+v", h.Disk)
+	}
+	if body := p.want(p.signIn("shop-viewer"), "GET", "/api/nodes/w1/usage", "", 403); strings.Contains(body, "disk") {
+		t.Error(body)
+	}
+}
+
+// movedVolumes has volumes in every place that one can be.
+type movedVolumes struct{ detailCluster }
+
+func (c *movedVolumes) ListVolumes(context.Context) ([]sdk.Volume, error) {
+	return []sdk.Volume{
+		{Name: "loose", Nodes: []string{"w1"}},
+		{Name: "theirs", Box: "secret", Nodes: []string{"w1"}},
+		{Name: "bills", Box: "billing", Nodes: []string{"w1"}},
+		{Name: "data", Box: "shop", Nodes: []string{"w1"}},
+		{Name: "moved", Box: "shop", Nodes: []string{"w1", "w2"}, Owner: "w2"},
+		{Name: "unclear", Box: "shop", Nodes: []string{"w1", "w2"}},
+		{Name: "missing", Box: "shop"},
+	}, c.volumesErr
+}
+
+func TestUsageOfAVolume(t *testing.T) {
+	t.Parallel()
+	const body = `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"what":"disk"},"values":[[END,"0"]]}]}}`
+	prom := &fakeProm{status: 200, body: body}
+	srv := httptest.NewServer(prom)
+	defer srv.Close()
+	cluster := &movedVolumes{}
+	p := withHistory(t, cluster, srv.URL)
+	const path = "/api/boxes/shop/volumes/data/usage"
+	for i, who := range []string{"viewer", "operator", "admin", "shop-viewer", "shop-operator"} {
+		answer := p.want(p.signIn(who), "GET", path+"?volume=bills", "", 200)
+		h := usageOf(t, answer)
+		if len(h.Disk.Values) != 121 || known(h.Disk) != 1 || *h.Disk.Values[120] != 0 || strings.Contains(answer, `"cpu"`) || strings.Contains(answer, `"memory"`) {
+			t.Errorf("%s: %s", who, answer)
+		}
+		if asked := prom.asked(); len(asked) != i+1 || !strings.Contains(asked[i], `worker="w1",volume="data"`) || strings.Contains(asked[i], "bills") {
+			t.Errorf("%s asked %v", who, asked)
+		}
+	}
+
+	// The copy that is the volume, as in current usage.
+	c := p.signIn("shop-viewer")
+	for name, node := range map[string]string{"moved": "w2", "unclear": "", "missing": ""} {
+		p.want(c, "GET", "/api/boxes/shop/volumes/"+name+"/usage", "", 200)
+		if asked := prom.asked(); !strings.Contains(asked[len(asked)-1], `worker="`+node+`",volume="`+name+`"`) {
+			t.Errorf("%s: %s", name, asked[len(asked)-1])
+		}
+	}
+
+	// Refused before Prometheus is asked, without a word about other Boxes.
+	before := len(prom.asked())
+	p.want(p.browser(), "GET", path, "", 401)
+	none := p.want(c, "GET", "/api/boxes/shop/volumes/ghost/usage", "", 404)
+	for _, name := range []string{"theirs", "bills", "loose", "DATA", "%22%7D"} {
+		if got := p.want(c, "GET", "/api/boxes/shop/volumes/"+name+"/usage", "", 404); got != none {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	noBox := p.want(c, "GET", "/api/boxes/ghost/volumes/bills/usage", "", 404)
+	for _, query := range []string{"", "?range=7d", "?range=1y"} {
+		if got := p.want(c, "GET", "/api/boxes/billing/volumes/bills/usage"+query, "", 404); got != noBox {
+			t.Errorf("another Box: %s", got)
+		}
+	}
+	p.want(c, "GET", path+"?range=1y", "", 400)
+	if err := p.cfg.Auth.ChangeUser(t.Context(), "shop-viewer", auth.Access{Role: auth.Viewer, Boxes: []string{"billing"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if res, got := p.do(c, "GET", path, ""); res.StatusCode == 200 {
+		t.Errorf("after the change: %s", got)
+	}
+	if n := len(prom.asked()); n != before {
+		t.Errorf("Prometheus was asked %d times", n-before)
+	}
+
+	c = p.signIn("viewer")
+	prom.set(200, noPoints)
+	if h := usageOf(t, p.want(c, "GET", path, "", 200)); !h.On || len(h.Disk.Values) != 121 || known(h.Disk) != 0 {
+		t.Errorf("no data: %+v", h)
+	}
+	srv.Close()
+	if got := p.want(c, "GET", path, "", 502); !strings.Contains(got, `"history_unavailable"`) {
+		t.Errorf("down: %s", got)
+	}
+	if h := usageOf(t, newOff(t, p).want(c, "GET", path, "", 200)); h.On {
+		t.Error("on without Prometheus")
+	}
+	cluster.volumesErr = &sdk.TransportError{Err: context.DeadlineExceeded}
+	if res, got := p.do(c, "GET", path, ""); res.StatusCode < 500 || strings.Contains(got, "history") {
+		t.Errorf("cluster down: %d %s", res.StatusCode, got)
 	}
 }
