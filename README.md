@@ -2,7 +2,7 @@
 
 A web portal for one [Kontiner](https://github.com/savana-id/kontiner) cluster. The design and the build order are in [PLAN.md](PLAN.md).
 
-**Status: phase 1.** One read-only page lists the Boxes. There is no sign-in yet, and the portal acts as a cluster operator, so it listens only on this computer.
+**Status: phase 2, in progress.** Users sign in and see the Boxes that they may see. Managing users and showing the activity log are not built yet, so the only user is `admin`. Until phase 2 is finished, the portal listens only on this computer.
 
 ## Run it
 
@@ -10,10 +10,20 @@ You need Go 1.26, Node.js 24, GNU Make, and an operator identity from `kt master
 
 ```sh
 make build
-bin/portal --server https://MASTER:PORT --credentials DIR   # ca.crt, client.crt, client.key
+bin/portal --server https://MASTER:PORT --credentials DIR --data DATA
 ```
 
-Then open http://127.0.0.1:8080. `PORTAL_SERVER` and `PORTAL_CREDENTIALS` can replace the flags.
+`DIR` holds `ca.crt`, `client.crt`, and `client.key`. `DATA` holds the portal's database and signing key, and is created when it is missing.
+
+Then open http://127.0.0.1:8080 and sign in as `admin`. The first password is in `DATA/first-admin-password`; the portal asks for a new one and deletes the file. `PORTAL_SERVER`, `PORTAL_CREDENTIALS`, and `PORTAL_DATA` can replace the flags.
+
+The session cookies are marked `Secure`. Chrome accepts them from `http://127.0.0.1`; other browsers were not tried.
+
+If the password is lost, this prints a new one and ends the user's sessions, also while the portal runs:
+
+```sh
+bin/portal --data DATA reset-password admin
+```
 
 To try it without a real cluster, start Kontiner's simulated lab from a checkout of its repository:
 
