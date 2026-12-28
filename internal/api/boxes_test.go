@@ -17,6 +17,8 @@ type detailCluster struct {
 	fakeCluster
 	mu    sync.Mutex
 	asked []string
+	// jobsErr fails ListCronJobs.
+	jobsErr error
 }
 
 func (c *detailCluster) GetBox(_ context.Context, name string) (*sdk.Box, error) {
@@ -43,11 +45,27 @@ func (c *detailCluster) GetBox(_ context.Context, name string) (*sdk.Box, error)
 	return nil, &sdk.APIError{Status: 404, Code: "not_found", Message: "store: key not found"}
 }
 
+// ListCronJobs answers for every Box, as the master does.
+func (c *detailCluster) ListCronJobs(context.Context) ([]sdk.CronJob, error) {
+	if c.jobsErr != nil {
+		return nil, c.jobsErr
+	}
+	day := time.Date(2026, 12, 26, 19, 0, 0, 0, time.UTC)
+	return []sdk.CronJob{
+		{Box: "secret", Name: "other-box", Schedule: "@hourly"},
+		{Box: "shop", Name: "clean", Schedule: "0 2 * * *", TimeZone: "Asia/Jakarta", NextSchedule: day.AddDate(0, 0, 2),
+			Runs: []sdk.CronRun{{Phase: sdk.RunSucceeded, Scheduled: day}, {Phase: sdk.RunFailed, Scheduled: day.AddDate(0, 0, 1), Reason: "exited with code 6"}}},
+		{Box: "shop", Name: "new", Schedule: "@daily", Suspend: true},
+	}, nil
+}
+
 func TestBoxDetailForEveryRole(t *testing.T) {
 	t.Parallel()
 	p := newPortal(t, &detailCluster{})
 	want := `{"name":"shop","revision":4,"lastSucceededRevision":3,"lastOperationPhase":"Failed","instances":2,"ready":1,"updatedAt":"2026-12-28T01:02:03Z",` +
-		`"workloads":[{"name":"web","image":"registry.example/web:2","replicas":2,"instances":2,"ready":1},{"name":"off","image":"registry.example/off:1","replicas":0,"instances":0,"ready":0}]}`
+		`"workloads":[{"name":"web","image":"registry.example/web:2","replicas":2,"instances":2,"ready":1},{"name":"off","image":"registry.example/off:1","replicas":0,"instances":0,"ready":0}],"cronJobs":[` +
+		`{"name":"clean","schedule":"0 2 * * *","timeZone":"Asia/Jakarta","suspend":false,"active":0,"waiting":"","next":"2026-12-28T19:00:00Z","last":{"phase":"Failed","scheduled":"2026-12-27T19:00:00Z","reason":"exited with code 6"}},` +
+		`{"name":"new","schedule":"@daily","timeZone":"UTC","suspend":true,"active":0,"waiting":""}]}`
 	// The whole answer is compared, so no environment value can be in it.
 	for _, who := range []string{"viewer", "operator", "admin", "shop-viewer", "shop-operator"} {
 		if got := strings.TrimSpace(p.want(p.signIn(who), "GET", "/api/boxes/shop", "", 200)); got != want {
@@ -62,7 +80,7 @@ func TestEmptyBox(t *testing.T) {
 	t.Parallel()
 	p := newPortal(t, &detailCluster{})
 	got := p.want(p.signIn("viewer"), "GET", "/api/boxes/billing", "", 200)
-	if !strings.Contains(got, `"instances":0,"ready":0,`) || !strings.Contains(got, `"workloads":[]`) {
+	if !strings.Contains(got, `"instances":0,"ready":0,`) || !strings.Contains(got, `"workloads":[],"cronJobs":[]`) {
 		t.Errorf("empty Box: %s", got)
 	}
 }
@@ -141,4 +159,7 @@ func TestBoxDetailClusterDown(t *testing.T) {
 	if json.Unmarshal([]byte(got), &e) != nil || e.Error.Code != "cluster_unreachable" || strings.Contains(got, "10.1.2.3") {
 		t.Errorf("master down: %s", got)
 	}
+	// Without the CronJobs the page must not claim that there are none.
+	p = newPortal(t, &detailCluster{jobsErr: &sdk.TransportError{Err: errors.New("timeout")}})
+	p.want(p.signIn("viewer"), "GET", "/api/boxes/shop", "", 502)
 }

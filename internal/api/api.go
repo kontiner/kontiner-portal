@@ -24,6 +24,7 @@ import (
 type Cluster interface {
 	ListBoxes(ctx context.Context) ([]sdk.BoxSummary, error)
 	GetBox(ctx context.Context, name string) (*sdk.Box, error)
+	ListCronJobs(ctx context.Context) ([]sdk.CronJob, error)
 }
 
 // Config is what the handler needs.

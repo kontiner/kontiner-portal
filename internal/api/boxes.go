@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"time"
@@ -47,6 +48,27 @@ func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) 
 type BoxDetail struct {
 	Box
 	Workloads []Workload `json:"workloads"`
+	CronJobs  []CronJob  `json:"cronJobs"`
+}
+
+// CronJob is one row of a Box's CronJobs.
+type CronJob struct {
+	Name     string `json:"name"`
+	Schedule string `json:"schedule"`
+	TimeZone string `json:"timeZone"` // of the schedule
+	Suspend  bool   `json:"suspend"`
+	Active   int    `json:"active"`  // runs in progress
+	Waiting  string `json:"waiting"` // why a due run has not started yet, or ""
+	// Next is left out when no run is planned, and Last before the first run.
+	Next time.Time `json:"next,omitzero"`
+	Last *CronRun  `json:"last,omitempty"`
+}
+
+// CronRun is a CronJob's latest run.
+type CronRun struct {
+	Phase     string    `json:"phase"`
+	Scheduled time.Time `json:"scheduled"`
+	Reason    string    `json:"reason"`
 }
 
 // Workload is one row of a Box's workloads. It has no environment: viewers
@@ -86,14 +108,34 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if b == nil {
 		return
 	}
-	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads))}
+	jobs, err := s.Cluster.ListCronJobs(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads)), CronJobs: []CronJob{}}
 	out.Box = Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
 		LastOperationPhase: b.LastOperationPhase, UpdatedAt: b.Updated}
 	out.Instances, out.Ready = count(b.Instances)
 	for _, wl := range b.Workloads {
 		out.Workloads = append(out.Workloads, workload(wl))
 	}
+	for _, j := range jobs { // of every Box
+		if j.Box == b.Name {
+			out.CronJobs = append(out.CronJobs, cronJob(j))
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func cronJob(j sdk.CronJob) CronJob {
+	x := CronJob{Name: j.Name, Schedule: j.Schedule, TimeZone: cmp.Or(j.TimeZone, "UTC"), Suspend: j.Suspend,
+		Active: j.Active, Waiting: j.Waiting, Next: j.NextSchedule}
+	if n := len(j.Runs); n > 0 {
+		last := j.Runs[n-1]
+		x.Last = &CronRun{Phase: last.Phase, Scheduled: last.Scheduled, Reason: last.Reason}
+	}
+	return x
 }
 
 func workload(wl sdk.Workload) Workload {
