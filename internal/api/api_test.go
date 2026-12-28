@@ -85,6 +85,14 @@ func (f fakeCluster) Rollback(context.Context, string, int64, sdk.ActionOptions)
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
 
+func (f fakeCluster) CordonNode(context.Context, string) (*sdk.Node, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
+func (f fakeCluster) UncordonNode(context.Context, string) (*sdk.Node, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
 func (f fakeCluster) DeleteBox(context.Context, string, sdk.ActionOptions) (*sdk.Result, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }

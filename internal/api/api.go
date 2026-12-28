@@ -49,6 +49,8 @@ type Cluster interface {
 	Exec(ctx context.Context, instance string, command []string, o sdk.ExecOptions) (*sdk.ExecResult, error)
 	StartSession(ctx context.Context, instance string, command []string, o sdk.SessionOptions) (*sdk.Session, error)
 	DeleteBox(ctx context.Context, box string, o sdk.ActionOptions) (*sdk.Result, error)
+	CordonNode(ctx context.Context, node string) (*sdk.Node, error)
+	UncordonNode(ctx context.Context, node string) (*sdk.Node, error)
 	Rollback(ctx context.Context, box string, toRevision int64, o sdk.ActionOptions) (*sdk.Result, error)
 	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
 }
@@ -130,6 +132,8 @@ func (s *server) routes() []route {
 		{"GET /api/boxes/{box}/volumes/{volume}/usage", viewers, s.volumeUsage},
 		{"GET /api/nodes", unlimited, s.listNodes},
 		{"GET /api/nodes/{node}/usage", unlimited, s.nodeUsage},
+		{"POST /api/nodes/{node}/cordon", admins, s.cordon},
+		{"POST /api/nodes/{node}/uncordon", admins, s.uncordon},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},
 		{"PUT /api/users/{name}", admins, s.changeUser},

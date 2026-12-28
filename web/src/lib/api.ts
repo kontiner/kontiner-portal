@@ -471,6 +471,13 @@ export const getOperation = (box: string, id: string, signal?: AbortSignal) =>
 export const signIn = (name: string, password: string) =>
 	send<User>('POST', '/api/session', { name, password });
 
+/** Keeps new instances off a node; those that run there stay. */
+export const cordonNode = (node: string) => call<void>('POST', `/api/nodes/${encodeURIComponent(node)}/cordon`);
+
+/** Lets new instances on a node again. `endDrain`: the user knows that this ends its drain. */
+export const uncordonNode = (node: string, endDrain: boolean) =>
+	call<void>('POST', `/api/nodes/${encodeURIComponent(node)}/uncordon`, { endDrain });
+
 export const signOut = () => call<void>('DELETE', '/api/session');
 
 export const changePassword = (current: string, next: string) =>
