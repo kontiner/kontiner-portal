@@ -24,6 +24,10 @@ func (f fakeCluster) Logs(context.Context, sdk.LogOptions) (*sdk.Logs, error) {
 	return &sdk.Logs{}, f.err
 }
 
+func (f fakeCluster) ListRevisions(context.Context, string, sdk.RevisionOptions) (*sdk.RevisionPage, error) {
+	return &sdk.RevisionPage{}, f.err
+}
+
 func (f fakeCluster) ListBoxes(context.Context) ([]sdk.BoxSummary, error)  { return f.boxes, f.err }
 func (f fakeCluster) ListCronJobs(context.Context) ([]sdk.CronJob, error)  { return nil, f.err }
 func (f fakeCluster) ListServices(context.Context) ([]sdk.Service, error)  { return nil, f.err }

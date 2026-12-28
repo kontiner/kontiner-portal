@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { Button } from 'bits-ui';
+	import BoxTabs from '#lib/BoxTabs.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
@@ -28,6 +29,8 @@
 	<h1 class="text-xl font-semibold break-all">{name}</h1>
 	<Button.Root onclick={() => box.load()} class={[button, 'ml-auto']}>Refresh</Button.Root>
 </div>
+
+<BoxTabs box={name} />
 
 <Problem problem={box.problem} loadedAt={b && box.loadedAt} />
 
