@@ -18,7 +18,7 @@ type detailCluster struct {
 	mu    sync.Mutex
 	asked []string
 	// Each fails one list.
-	jobsErr, servicesErr, ingressesErr error
+	jobsErr, servicesErr, ingressesErr, volumesErr error
 }
 
 func (c *detailCluster) GetBox(_ context.Context, name string) (*sdk.Box, error) {
@@ -74,6 +74,15 @@ func (c *detailCluster) ListIngresses(context.Context) ([]sdk.Ingress, error) {
 	}, c.ingressesErr
 }
 
+func (c *detailCluster) ListVolumes(context.Context) ([]sdk.Volume, error) {
+	return []sdk.Volume{
+		{Name: "no-box", Status: sdk.VolumeReady, Nodes: []string{"w9"}},
+		{Name: "other-box", Box: "secret", Status: sdk.VolumeReady, Nodes: []string{"w9"}, UsedBy: "secret-1"},
+		{Name: "data", Box: "shop", Status: sdk.VolumeReady, Nodes: []string{"w1"}, UsedBy: "a"},
+		{Name: "moved", Box: "shop", Status: sdk.VolumeMissing, UsedBy: "secret-2"},
+	}, c.volumesErr
+}
+
 func TestBoxDetailForEveryRole(t *testing.T) {
 	t.Parallel()
 	p := newPortal(t, &detailCluster{})
@@ -83,7 +92,9 @@ func TestBoxDetailForEveryRole(t *testing.T) {
 		`{"name":"new","schedule":"@daily","timeZone":"UTC","suspend":true,"active":0,"waiting":""}],"services":[` +
 		`{"name":"web","type":"ClusterIP","protocol":"http","port":80,"targetPort":3000,"workload":"web","endpoints":1},` +
 		`{"name":"db","type":"NodePort","protocol":"tcp","port":5432,"targetPort":5432,"nodePort":30432,"workload":"db","endpoints":0}],"ingresses":[` +
-		`{"name":"web","host":"shop.example","path":"/","service":"web","backends":1}]}`
+		`{"name":"web","host":"shop.example","path":"/","service":"web","backends":1}],"volumes":[` +
+		`{"name":"data","status":"Ready","nodes":["w1"],"usedBy":"a"},` +
+		`{"name":"moved","status":"Missing","nodes":[],"usedBy":""}]}`
 	// The whole answer is compared, so no environment value can be in it.
 	for _, who := range []string{"viewer", "operator", "admin", "shop-viewer", "shop-operator"} {
 		if got := strings.TrimSpace(p.want(p.signIn(who), "GET", "/api/boxes/shop", "", 200)); got != want {
@@ -98,7 +109,7 @@ func TestEmptyBox(t *testing.T) {
 	t.Parallel()
 	p := newPortal(t, &detailCluster{})
 	got := p.want(p.signIn("viewer"), "GET", "/api/boxes/billing", "", 200)
-	if !strings.Contains(got, `"instances":0,"ready":0,`) || !strings.Contains(got, `"workloads":[],"cronJobs":[],"services":[],"ingresses":[]`) {
+	if !strings.Contains(got, `"instances":0,"ready":0,`) || !strings.Contains(got, `"workloads":[],"cronJobs":[],"services":[],"ingresses":[],"volumes":[]`) {
 		t.Errorf("empty Box: %s", got)
 	}
 }
@@ -179,7 +190,7 @@ func TestBoxDetailClusterDown(t *testing.T) {
 	}
 	// Without a list the page must not claim that it is empty.
 	down := &sdk.TransportError{Err: errors.New("timeout")}
-	for _, c := range []*detailCluster{{jobsErr: down}, {servicesErr: down}, {ingressesErr: down}} {
+	for _, c := range []*detailCluster{{jobsErr: down}, {servicesErr: down}, {ingressesErr: down}, {volumesErr: down}} {
 		p := newPortal(t, c)
 		p.want(p.signIn("viewer"), "GET", "/api/boxes/shop", "", 502)
 	}

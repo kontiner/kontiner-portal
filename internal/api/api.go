@@ -27,6 +27,7 @@ type Cluster interface {
 	ListCronJobs(ctx context.Context) ([]sdk.CronJob, error)
 	ListServices(ctx context.Context) ([]sdk.Service, error)
 	ListIngresses(ctx context.Context) ([]sdk.Ingress, error)
+	ListVolumes(ctx context.Context) ([]sdk.Volume, error)
 }
 
 // Config is what the handler needs.

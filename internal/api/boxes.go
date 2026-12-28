@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/savana-id/kontiner/sdk"
@@ -51,6 +52,16 @@ type BoxDetail struct {
 	CronJobs  []CronJob  `json:"cronJobs"`
 	Services  []Service  `json:"services"`
 	Ingresses []Ingress  `json:"ingresses"`
+	Volumes   []Volume   `json:"volumes"`
+}
+
+// Volume is one row of the volumes that a Box declares. Kontiner does not
+// report their size.
+type Volume struct {
+	Name   string   `json:"name"`
+	Status string   `json:"status"` // Ready, Creating, or Missing
+	Nodes  []string `json:"nodes"`  // that hold a copy
+	UsedBy string   `json:"usedBy"` // this Box's instance that mounts it, or ""
 }
 
 // Service is one row of a Box's Services. It does not say which other Boxes
@@ -148,7 +159,12 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 		clusterError(w, r, err)
 		return
 	}
-	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads)), CronJobs: []CronJob{}, Services: []Service{}, Ingresses: []Ingress{}}
+	volumes, err := s.Cluster.ListVolumes(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads)), CronJobs: []CronJob{}, Services: []Service{}, Ingresses: []Ingress{}, Volumes: []Volume{}}
 	out.Box = Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
 		LastOperationPhase: b.LastOperationPhase, UpdatedAt: b.Updated}
 	out.Instances, out.Ready = count(b.Instances)
@@ -170,6 +186,18 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 		if v.Box == b.Name {
 			out.Ingresses = append(out.Ingresses, Ingress{Name: v.Name, Host: v.Host, Path: v.Path, Service: v.Service, Backends: v.Backends})
 		}
+	}
+	for _, v := range volumes {
+		if v.Box != b.Name {
+			continue
+		}
+		x := Volume{Name: v.Name, Status: v.Status, Nodes: append([]string{}, v.Nodes...)}
+		// A volume can have moved here from another Box whose instance still
+		// runs; that name is not for this Box's users.
+		if slices.ContainsFunc(b.Instances, func(in sdk.Instance) bool { return in.ID == v.UsedBy }) {
+			x.UsedBy = v.UsedBy
+		}
+		out.Volumes = append(out.Volumes, x)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
