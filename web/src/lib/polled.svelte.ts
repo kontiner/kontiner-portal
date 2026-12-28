@@ -5,6 +5,8 @@ export class Polled<T> {
 	/** The last answer; it stays while the portal or the cluster is down. */
 	data = $state<T>();
 	problem = $state('');
+	/** What was asked for is gone, or this user may no longer see it. */
+	gone = $state(false);
 	/** When data was loaded. */
 	loadedAt = $state('');
 	now = $state(Date.now());
@@ -24,12 +26,11 @@ export class Polled<T> {
 			this.data = data;
 			this.loadedAt = new Date().toISOString();
 			this.problem = '';
+			this.gone = false;
 		} catch (err) {
 			if (signal?.aborted) return;
-			// It is gone, or this user may no longer see it.
-			if (err instanceof ApiError && ['not_found', 'forbidden'].includes(err.code)) {
-				this.data = undefined;
-			}
+			this.gone = err instanceof ApiError && ['not_found', 'forbidden'].includes(err.code);
+			if (this.gone) this.data = undefined;
 			this.problem = err instanceof Error ? err.message : 'Something went wrong.';
 		}
 		this.now = Date.now();

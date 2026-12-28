@@ -309,11 +309,19 @@ export interface UsageHistory {
 /** Up to now, or between two times in the form of Date.toISOString. */
 export type UsageRange = { range: '1h' | '6h' | '24h' | '7d' } | { from: string; to: string };
 
-/** The past of one workload, or of all in the Box without one. The server checks the range. */
-export function getUsageHistory(box: string, workload: string | undefined, range: UsageRange, signal?: AbortSignal) {
-	const of = workload === undefined ? '' : `/workloads/${encodeURIComponent(workload)}`;
-	return call<UsageHistory>('GET', `/api/boxes/${encodeURIComponent(box)}${of}/usage?${new URLSearchParams({ ...range })}`, undefined, signal);
+/** Whose past usage: the workloads of a Box together, one of them, or one instance. */
+export type UsageOf = { box: string; workload?: string; instance?: string };
+
+export function usagePath(of: UsageOf): string {
+	const box = `/api/boxes/${encodeURIComponent(of.box)}`;
+	if (of.workload !== undefined) return `${box}/workloads/${encodeURIComponent(of.workload)}/usage`;
+	if (of.instance !== undefined) return `${box}/instances/${encodeURIComponent(of.instance)}/usage`;
+	return `${box}/usage`;
 }
+
+/** path is from usagePath. The server checks the range. */
+export const getUsageHistory = (path: string, range: UsageRange, signal?: AbortSignal) =>
+	call<UsageHistory>('GET', `${path}?${new URLSearchParams({ ...range })}`, undefined, signal);
 
 /** What a revision did to one member of the Box. */
 export interface Change {

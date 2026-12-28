@@ -1,16 +1,15 @@
 <script lang="ts">
 	import Problem from './Problem.svelte';
 	import UsageChart from './UsageChart.svelte';
-	import { getUsageHistory, type UsageHistory, type UsageRange, type UsageSeries } from './api.ts';
+	import { getUsageHistory, usagePath, type UsageHistory, type UsageOf, type UsageRange, type UsageSeries } from './api.ts';
 	import { Polled } from './polled.svelte.ts';
 	import { formatClock, formatDayClock, formatOffset, formatSpan, inputDateTime } from './time.ts';
 	import { button, field } from './styles.ts';
 	import { formatBytes, formatUsedCores } from './units.ts';
 
-	/** Of one workload, or of all in the Box without one. */
-	let { box, workload }: { box: string; workload?: string } = $props();
-	const of = $derived(`${box}/${workload ?? ''}`);
-	const suffix = $derived(workload === undefined ? ' of workloads' : '');
+	/** What is added to the titles of the charts, as in "CPU cores of workloads". */
+	let { of, what = '' }: { of: UsageOf; what?: string } = $props();
+	const path = $derived(usagePath(of));
 
 	const presets = [
 		{ range: '1h', name: '1 hour', every: 30_000 },
@@ -25,16 +24,16 @@
 	let from = $state('');
 	let to = $state('');
 	/** The answer before the last change, shown until the next one comes. */
-	let before = $state.raw<{ of: string; data?: UsageHistory }>();
+	let before = $state.raw<{ path: string; data?: UsageHistory }>();
 
 	const history = $derived.by(() => {
-		const [ofBox, ofWorkload, ofRange] = [box, workload, range];
-		return new Polled((signal) => getUsageHistory(ofBox, ofWorkload, ofRange, signal), preset?.every ?? 300_000);
+		const [asked, during] = [path, range];
+		return new Polled((signal) => getUsageHistory(asked, during, signal), preset?.every ?? 300_000);
 	});
 	$effect(() => history.start());
 
 	function show(next: UsageRange) {
-		before = { of, data: shown };
+		before = { path, data: shown };
 		range = next;
 	}
 	function openCustom() {
@@ -49,7 +48,7 @@
 	}
 
 	const waiting = $derived(!history.data && !history.problem);
-	const shown = $derived(history.data ?? (waiting && before?.of === of ? before.data : undefined));
+	const shown = $derived(history.data ?? (waiting && before?.path === path ? before.data : undefined));
 	const h = $derived(shown);
 	const at = $derived((i: number) => new Date(h?.start ?? 0).getTime() + i * (h?.step ?? 0) * 1000);
 	const partial = $derived(!!h && h.cpu.partial.length + h.memory.partial.length > 0);
@@ -101,8 +100,8 @@
 	</p>
 {:else if h}
 	<div class={['grid gap-4 transition-opacity lg:grid-cols-2', waiting && 'opacity-50']} aria-busy={waiting}>
-		<UsageChart title="CPU cores{suffix}" kind="cpu" series={h.cpu} {at} {clock} />
-		<UsageChart title="RAM{suffix}" kind="memory" series={h.memory} {at} {clock} />
+		<UsageChart title="CPU cores{what}" kind="cpu" series={h.cpu} {at} {clock} />
+		<UsageChart title="RAM{what}" kind="memory" series={h.memory} {at} {clock} />
 	</div>
 	{#if h.averaged}
 		<p class="mt-2 text-sm text-stone-500 dark:text-stone-400">Each value is the average of {formatSpan(h.step)}.</p>
