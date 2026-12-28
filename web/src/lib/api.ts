@@ -62,11 +62,23 @@ export interface Ingress {
 	backends: number;
 }
 
+/** A volume that the Box declares. Kontiner does not report its size. */
+export interface Volume {
+	name: string;
+	/** Ready, Creating, or Missing. */
+	status: string;
+	/** The nodes that hold a copy. */
+	nodes: string[];
+	/** The Box's instance that mounts it, or ''. */
+	usedBy: string;
+}
+
 export interface BoxDetail extends Box {
 	workloads: Workload[];
 	cronJobs: CronJob[];
 	services: Service[];
 	ingresses: Ingress[];
+	volumes: Volume[];
 }
 
 export interface Instance {

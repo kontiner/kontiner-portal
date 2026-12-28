@@ -40,3 +40,8 @@ export function lastRunStatus(run: { phase: string }): Status {
 	const tones: Record<string, Tone> = { Succeeded: 'good', Failed: 'bad' };
 	return { label: run.phase, tone: tones[run.phase] ?? 'busy' };
 }
+
+export function volumeStatus(v: { status: string }): Status {
+	const tones: Record<string, Tone> = { Ready: 'good', Missing: 'bad' };
+	return { label: v.status, tone: tones[v.status] ?? 'busy' };
+}

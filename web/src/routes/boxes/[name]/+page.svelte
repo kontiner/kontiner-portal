@@ -6,7 +6,7 @@
 	import Table from '#lib/Table.svelte';
 	import { getBox } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
-	import { boxStatus, lastRunStatus, workloadStatus } from '#lib/status.ts';
+	import { boxStatus, lastRunStatus, volumeStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
 
@@ -115,6 +115,20 @@
 			<td class="break-all">{i.host}{i.path}</td>
 			<td>{i.service}</td>
 			<td class="text-right tabular-nums">{i.backends}</td>
+		{/snippet}
+	</Table>
+
+	<Table
+		title="Volumes"
+		empty="This Box has no volumes."
+		columns={['Name', 'Status', 'Node', 'Used by']}
+		items={b.volumes}
+	>
+		{#snippet row(v)}
+			<th scope="row">{v.name}</th>
+			<td class="whitespace-nowrap"><StatusDot status={volumeStatus(v)} /></td>
+			<td>{v.nodes.join(', ')}</td>
+			<td class="break-all">{v.usedBy}</td>
 		{/snippet}
 	</Table>
 {:else if !box.problem}
