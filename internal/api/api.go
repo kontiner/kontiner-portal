@@ -37,6 +37,7 @@ type Cluster interface {
 	Scale(ctx context.Context, box, workload string, replicas int, o sdk.PatchOptions) (*sdk.Result, error)
 	SetImage(ctx context.Context, box, workload, image string, o sdk.PatchOptions) (*sdk.Result, error)
 	PatchWorkload(ctx context.Context, box, workload string, patch any, o sdk.PatchOptions) (*sdk.Result, error)
+	DeleteInstance(ctx context.Context, id string, o sdk.ActionOptions) (*sdk.Result, error)
 	Rollback(ctx context.Context, box string, toRevision int64, o sdk.ActionOptions) (*sdk.Result, error)
 	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
 }
@@ -91,6 +92,7 @@ func (s *server) routes() []route {
 		{"POST /api/boxes/{box}/workloads/{workload}/limits", operators, s.setLimits},
 		{"GET /api/boxes/{box}/workloads/{workload}/room", operators, s.room},
 		{"POST /api/boxes/{box}/workloads/{workload}/restart", operators, s.restart},
+		{"DELETE /api/boxes/{box}/workloads/{workload}/instances/{instance}", operators, s.deleteInstance},
 		{"POST /api/boxes/{box}/rollback", operators, s.rollback},
 		{"GET /api/boxes/{box}/operations/{operation}", operators, s.operation},
 		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},

@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -118,6 +119,38 @@ func (s *server) restart(w http.ResponseWriter, r *http.Request, u auth.User) {
 		})
 }
 
+var errPlugin, errNoInstance, errStopping = errors.New("managed by a plugin"), errors.New("no such instance"), errors.New("already stopping")
+
+// deleteInstance deletes one instance; Kontiner puts a new one in its place.
+// The path names the Box and the workload too, and all three must match. A
+// new instance never has the ID of an old one, so what replaced this one in
+// the meantime stays.
+func (s *server) deleteInstance(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b, wl := s.workload(w, r, u)
+	if wl == nil {
+		return
+	}
+	i := slices.IndexFunc(wl.Instances, func(in sdk.Instance) bool { return in.ID == r.PathValue("instance") })
+	if i < 0 {
+		noInstance(w)
+		return
+	}
+	id := wl.Instances[i].ID
+	s.change(w, r, u, b, b.Revision, "delete instance", b.Name+"/"+wl.Name, id, func(ctx context.Context) (*sdk.Result, error) {
+		if wl.Plugin != "" { // the master itself allows this
+			return nil, errPlugin
+		}
+		res, err := s.Cluster.DeleteInstance(ctx, id, sdk.ActionOptions{})
+		switch {
+		case errors.Is(err, sdk.ErrNotFound):
+			return nil, errNoInstance
+		case errors.Is(err, sdk.ErrConflict):
+			return nil, errStopping
+		}
+		return res, err
+	})
+}
+
 // RollbackRequest is the body of POST /api/boxes/{box}/rollback.
 type RollbackRequest struct {
 	To       int64 `json:"to"`       // the earlier revision to return to
@@ -176,6 +209,15 @@ func (s *server) change(w http.ResponseWriter, r *http.Request, u auth.User, b *
 	var down *sdk.TransportError
 	var api *sdk.APIError
 	switch {
+	case err == nil && res.OperationID == "": // only for a deleted instance
+		record("accepted: " + change + ": a change in progress replaces it")
+		writeJSON(w, http.StatusAccepted, Started{})
+	case errors.Is(err, errPlugin):
+		refuse(http.StatusForbidden, "plugin_managed", "A plugin manages this workload, so it cannot be changed here.", "managed by a plugin")
+	case errors.Is(err, errNoInstance):
+		refuse(http.StatusNotFound, "no_instance", "This instance no longer exists. It may have been replaced.", "no such instance")
+	case errors.Is(err, errStopping):
+		refuse(http.StatusConflict, "stopping", "This instance is already stopping.", "already stopping")
 	case err == nil:
 		s.Log.Start(r.Context(), audit.Entry{At: time.Now(), User: u.Name, Action: action, Target: target, Source: address(r)}, res.OperationID, change)
 		writeJSON(w, http.StatusAccepted, Started{res.OperationID})

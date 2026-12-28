@@ -322,6 +322,13 @@ export const getRoom = (box: string, workload: string, l: Limits) =>
 export const restartWorkload = (box: string, workload: string, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}/restart`, { revision });
 
+/** Deletes one instance; Kontiner puts a new one in its place. The operation is '' when a change in progress does it. */
+export const deleteInstance = (box: string, workload: string, id: string) =>
+	call<{ operation: string }>(
+		'DELETE',
+		`/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}/instances/${encodeURIComponent(id)}`
+	);
+
 /** Returns a Box to an earlier revision, if it is still at `revision`. */
 export const rollBack = (box: string, to: number, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/rollback`, { to, revision });
