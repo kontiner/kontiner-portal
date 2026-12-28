@@ -4,7 +4,10 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
+
+	"github.com/savana-id/kontiner/sdk"
 
 	"github.com/savana-id/kontiner-portal/internal/auth"
 	"github.com/savana-id/kontiner-portal/internal/prometheus"
@@ -48,7 +51,8 @@ func usageRange(q url.Values, now time.Time) (r prometheus.Range, problem string
 
 // UsageHistory is the answer of GET /api/boxes/{box}/usage, of the Box's
 // workloads without CronJob runs, as in Box.CPU, and of the same under
-// /workloads/{workload} and /instances/{instance}. See usageRange.
+// /workloads/{workload} and /instances/{instance}. That of
+// GET /api/nodes/{node}/usage is of the whole host. See usageRange.
 type UsageHistory struct {
 	// On is false when the portal has no Prometheus. The rest is then empty.
 	On bool `json:"on"`
@@ -65,7 +69,7 @@ type UsageHistory struct {
 // UsageSeries is CPU cores or bytes of memory over time.
 type UsageSeries struct {
 	// Values has null where the use is not known, and 0 where nothing ran. For
-	// an instance, both are null.
+	// an instance and a node, both are null.
 	Values []*float64 `json:"values"`
 	// Partial are the indexes of values that some instances are missing from.
 	Partial []int `json:"partial"`
@@ -93,6 +97,22 @@ func (s *server) instanceUsage(w http.ResponseWriter, r *http.Request, u auth.Us
 			return s.History.Instance(r.Context(), b.Name, in.ID, at)
 		})
 	}
+}
+
+func (s *server) nodeUsage(w http.ResponseWriter, r *http.Request, _ auth.User) {
+	nodes, err := s.Cluster.ListNodes(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	name := r.PathValue("node")
+	if !slices.ContainsFunc(nodes, func(n sdk.Node) bool { return n.Name == name }) {
+		writeError(w, http.StatusNotFound, "not_found", "There is no such node.")
+		return
+	}
+	s.usageHistory(w, r, func(at prometheus.Range) (cpu, memory prometheus.Series, err error) {
+		return s.History.Node(r.Context(), name, at)
+	})
 }
 
 // usageHistory answers with what ask returns. The caller has checked that the

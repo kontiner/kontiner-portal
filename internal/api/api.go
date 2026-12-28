@@ -83,6 +83,7 @@ func (s *server) routes() []route {
 		{"GET /api/boxes/{box}/workloads/{workload}/usage", viewers, s.workloadUsage},
 		{"GET /api/boxes/{box}/instances/{instance}/usage", viewers, s.instanceUsage},
 		{"GET /api/nodes", unlimited, s.listNodes},
+		{"GET /api/nodes/{node}/usage", unlimited, s.nodeUsage},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},
 		{"PUT /api/users/{name}", admins, s.changeUser},
