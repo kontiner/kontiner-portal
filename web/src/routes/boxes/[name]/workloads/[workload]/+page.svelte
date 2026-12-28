@@ -4,6 +4,7 @@
 	import CopyIP from '#lib/CopyIP.svelte';
 	import DeleteInstanceForm from '#lib/DeleteInstanceForm.svelte';
 	import Dialog from '#lib/Dialog.svelte';
+	import EnvironmentTable from '#lib/EnvironmentTable.svelte';
 	import ImageForm from '#lib/ImageForm.svelte';
 	import LimitsForm from '#lib/LimitsForm.svelte';
 	import Problem from '#lib/Problem.svelte';
@@ -15,7 +16,7 @@
 	import UsageHistory from '#lib/UsageHistory.svelte';
 	import { getWorkload } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
-	import { mayChange, session } from '#lib/session.svelte.ts';
+	import { mayChange, mayReveal, session } from '#lib/session.svelte.ts';
 	import { instanceStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo } from '#lib/time.ts';
@@ -119,6 +120,8 @@
 			{/if}
 		{/snippet}
 	</Table>
+
+	<EnvironmentTable {box} {name} reveals={mayReveal(session.user, box)} {changeable} onchange={() => workload.load()} />
 {:else if !workload.problem}
 	<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>
 {/if}

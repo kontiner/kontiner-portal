@@ -10,6 +10,9 @@ export const seesNodes = (u: api.User) => u.boxes === null;
 export const mayChange = (u: api.User | null | undefined, box: string) =>
 	!box.startsWith('plugin-') && (u?.role === 'admin' || (u?.role === 'operator' && box !== 'portal'));
 
+/** Values of environment variables; the server decides. */
+export const mayReveal = (u: api.User | null | undefined, box: string) => u?.role === 'admin' || (u?.role === 'operator' && box !== 'portal');
+
 api.onSignedOut(() => (session.user = null));
 
 export async function load() {

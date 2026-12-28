@@ -339,6 +339,27 @@ export const getRoom = (box: string, workload: string, l: Limits) =>
 export const restartWorkload = (box: string, workload: string, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}/restart`, { revision });
 
+/** The names of a workload's variables; the values are asked for one by one. */
+export interface Environment {
+	/** The Box's. */
+	revision: number;
+	names: string[];
+}
+
+const environmentOf = (box: string, workload: string) =>
+	`/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}/environment`;
+
+export const getEnvironment = (box: string, workload: string, signal?: AbortSignal) =>
+	call<Environment>('GET', environmentOf(box, workload), undefined, signal);
+
+/** The activity log records who asks. */
+export const revealVariable = (box: string, workload: string, name: string) =>
+	call<{ value: string }>('POST', `${environmentOf(box, workload)}/reveal`, { name });
+
+/** Changes only these variables, if the Box is still at `revision`. */
+export const setEnvironment = (box: string, workload: string, edits: { set: Record<string, string>; remove: string[] }, revision: number) =>
+	call<{ operation: string }>('POST', environmentOf(box, workload), { ...edits, revision });
+
 /** Deletes one instance; Kontiner puts a new one in its place. The operation is '' when a change in progress does it. */
 export const deleteInstance = (box: string, workload: string, id: string) =>
 	call<{ operation: string }>(
