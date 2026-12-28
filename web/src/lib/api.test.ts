@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getSession, listBoxes, onSignedOut } from './api.ts';
+import { getSession, listBoxes, onSignedOut, usagePath } from './api.ts';
 
 const user = { name: 'nadia', role: 'viewer', boxes: null, mustChangePassword: false };
 const ended = vi.fn();
@@ -53,4 +53,10 @@ it('keeps the session when the refresh fails for another reason', async () => {
 it('knows when nobody is signed in', async () => {
 	portal({ 'GET /api/session': [noSession], 'POST /api/session/refresh': [noSession] });
 	expect(await getSession()).toBeNull();
+});
+
+it('asks for the usage of one thing', () => {
+	expect(usagePath({ box: 'shop' })).toBe('/api/boxes/shop/usage');
+	expect(usagePath({ box: 'shop', workload: 'web' })).toBe('/api/boxes/shop/workloads/web/usage');
+	expect(usagePath({ box: 'shop', instance: '../a?b' })).toBe('/api/boxes/shop/instances/..%2Fa%3Fb/usage');
 });

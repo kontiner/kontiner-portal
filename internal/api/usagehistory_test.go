@@ -335,3 +335,98 @@ func TestUsageOfAWorkload(t *testing.T) {
 		t.Error("on without Prometheus")
 	}
 }
+
+// twoInstances also has an instance in billing, and a CronJob run in shop.
+type twoInstances struct{ detailCluster }
+
+func (c *twoInstances) GetBox(ctx context.Context, name string) (*sdk.Box, error) {
+	b, err := c.detailCluster.GetBox(ctx, name)
+	switch name {
+	case "billing":
+		b.Instances = []sdk.Instance{{ID: "ledger-1", Node: "w1", Phase: "Ready"}}
+	case "shop":
+		b.Instances = append(b.Instances, sdk.Instance{ID: "clean-1", Node: "w1", Phase: "Running"})
+	}
+	return b, err
+}
+
+func TestUsageOfAnInstance(t *testing.T) {
+	t.Parallel()
+	prom := &fakeProm{status: 200, body: somePoints}
+	srv := httptest.NewServer(prom)
+	defer srv.Close()
+	p := withHistory(t, &twoInstances{}, srv.URL)
+	usage := func(box, id string) string { return "/api/boxes/" + box + "/instances/" + id + "/usage" }
+
+	for _, x := range []struct{ who, box, id, query string }{
+		{"viewer", "shop", "a", "?range=7d&instance=ledger-1&box=billing"}, {"shop-viewer", "shop", "a", ""}, {"shop-operator", "shop", "clean-1", "?range=6h"},
+		{"admin", "billing", "ledger-1", ""},
+	} {
+		before := len(prom.asked())
+		if h := usageOf(t, p.want(p.signIn(x.who), "GET", usage(x.box, x.id)+x.query, "", 200)); !h.On || known(h.CPU) != 1 {
+			t.Errorf("%+v: %+v", x, h)
+		}
+		asked := prom.asked()[before:]
+		if len(asked) != 1 {
+			t.Fatalf("%+v: %d queries", x, len(asked))
+		}
+		of := fmt.Sprintf("box=%q,instance_id=%q", x.box, x.id)
+		if n := strings.Count(asked[0], of); n == 0 || n != strings.Count(asked[0], "box=") || n != strings.Count(asked[0], "instance_id=") {
+			t.Errorf("%+v asked %s", x, asked[0])
+		}
+	}
+
+	// Refused before Prometheus is asked.
+	before := len(prom.asked())
+	limited := p.signIn("shop-viewer")
+	p.want(p.browser(), "GET", usage("shop", "a"), "", 401)
+	p.want(p.signIn("no-boxes"), "GET", usage("shop", "a"), "", 404)
+	for _, bad := range []string{"", "?range=7d", "?range=1y"} {
+		// ledger-1 is real, which this user may not learn.
+		other, none := p.want(limited, "GET", usage("billing", "ledger-1")+bad, "", 404), p.want(limited, "GET", usage("ghost", "ledger-1")+bad, "", 404)
+		if other != none {
+			t.Errorf("another Box answers %s, one that does not exist %s", other, none)
+		}
+		// Nor through a Box that they may see, nor may an admin.
+		through, unknown := p.want(limited, "GET", usage("shop", "ledger-1")+bad, "", 404), p.want(limited, "GET", usage("shop", "ghost-1")+bad, "", 404)
+		if through != unknown || !strings.Contains(through, "no such instance") {
+			t.Errorf("an instance of another Box answers %s, one that does not exist %s", through, unknown)
+		}
+	}
+	p.want(p.signIn("admin"), "GET", usage("shop", "ledger-1"), "", 404)
+	for _, id := range []string{"%22%7D", "%2A", ".%2B", "A"} {
+		p.want(limited, "GET", usage("shop", id), "", 404)
+	}
+	for _, bad := range []string{"range=1y", "from=2026-12-01T00:00:00Z&to=2026-12-16T00:00:01Z", "from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z"} {
+		p.want(limited, "GET", usage("shop", "a")+"?"+bad, "", 400)
+	}
+	if n := len(prom.asked()); n != before {
+		t.Errorf("Prometheus was asked %d times", n-before)
+	}
+
+	// No data, and access taken away in the middle of a session.
+	prom.set(200, noPoints)
+	if h := usageOf(t, p.want(limited, "GET", usage("shop", "a"), "", 200)); !h.On || len(h.CPU.Values) != 121 || known(h.CPU)+known(h.Memory) != 0 {
+		t.Errorf("no data: %+v", h)
+	}
+	prom.set(200, somePoints)
+	before = len(prom.asked())
+	if err := p.cfg.Auth.ChangeUser(t.Context(), "shop-viewer", auth.Access{Role: auth.Viewer, Boxes: []string{"billing"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if res, body := p.do(limited, "GET", usage("shop", "a"), ""); res.StatusCode == 200 || strings.Contains(body, "0.5") {
+		t.Errorf("after the change: %d %s", res.StatusCode, body)
+	}
+	if n := len(prom.asked()); n != before {
+		t.Error("Prometheus was asked after the change")
+	}
+
+	c := p.signIn("viewer")
+	srv.Close()
+	if body := p.want(c, "GET", usage("shop", "a"), "", 502); !strings.Contains(body, `"history_unavailable"`) || strings.Contains(body, srv.URL) {
+		t.Errorf("down: %s", body)
+	}
+	if h := usageOf(t, newOff(t, p).want(c, "GET", usage("shop", "a"), "", 200)); h.On {
+		t.Error("on without Prometheus")
+	}
+}

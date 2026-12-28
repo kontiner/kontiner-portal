@@ -117,6 +117,28 @@ func TestQueryKeepsToTheWorkload(t *testing.T) {
 	}
 }
 
+func TestQueryKeepsToTheInstance(t *testing.T) {
+	t.Parallel()
+	const bad = `a"} or up{x="`
+	if q := instanceQuery("shop", bad, hour); strings.Count(q, `up{x=`) != strings.Count(q, `instance_id="a\"} or up{x=\""`) {
+		t.Errorf("the instance is not quoted: %s", q)
+	}
+	q := instanceQuery("shop", "web-1", hour)
+	for _, part := range strings.Split(q, "kontiner_")[1:] {
+		metric, rest, _ := strings.Cut(part, "{")
+		if !strings.HasPrefix(rest, `job="kontiner",box="shop",instance_id="web-1"`) && !strings.HasPrefix(metric, "worker_") {
+			t.Errorf("%s is not limited: %s", metric, rest)
+		}
+	}
+	// What a silent worker said last does not count.
+	if strings.Count(q, "<= 60") != 2 || strings.Contains(q, "over_time") {
+		t.Error(q)
+	}
+	if q := instanceQuery("shop", "web-1", Range{Step: time.Hour}); strings.Count(q, "avg_over_time(") != 2 {
+		t.Error(q)
+	}
+}
+
 func TestAddress(t *testing.T) {
 	t.Parallel()
 	for address, ok := range map[string]bool{

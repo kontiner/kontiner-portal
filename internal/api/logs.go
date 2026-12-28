@@ -41,16 +41,11 @@ type LogLine struct {
 }
 
 func (s *server) logs(w http.ResponseWriter, r *http.Request, u auth.User) {
-	b := s.box(w, r, u)
-	if b == nil {
+	_, in := s.instance(w, r, u)
+	if in == nil {
 		return
 	}
-	// The master would give the portal the logs of any instance.
-	id := r.PathValue("instance")
-	if !slices.ContainsFunc(b.Instances, func(in sdk.Instance) bool { return in.ID == id }) {
-		noInstance(w)
-		return
-	}
+	id := in.ID
 	var c logCursor
 	o := sdk.LogOptions{Instance: id, Limit: firstLogLines}
 	now := time.Now()
@@ -77,6 +72,22 @@ func (s *server) logs(w http.ResponseWriter, r *http.Request, u auth.User) {
 		return
 	}
 	writeJSON(w, http.StatusOK, c.next(l, o.Limit, now))
+}
+
+// instance returns the instance that the path names and its Box, or answers the
+// request and returns nil. The master and Prometheus would tell the portal about
+// any instance, so each route that names one starts here.
+func (s *server) instance(w http.ResponseWriter, r *http.Request, u auth.User) (*sdk.Box, *sdk.Instance) {
+	b := s.box(w, r, u)
+	if b == nil {
+		return nil, nil
+	}
+	i := slices.IndexFunc(b.Instances, func(in sdk.Instance) bool { return in.ID == r.PathValue("instance") })
+	if i < 0 {
+		noInstance(w)
+		return nil, nil
+	}
+	return b, &b.Instances[i]
 }
 
 func noInstance(w http.ResponseWriter) {

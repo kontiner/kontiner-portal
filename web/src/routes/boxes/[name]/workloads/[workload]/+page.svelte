@@ -49,7 +49,7 @@
 		<div><dt>Image</dt><dd class="break-all">{w.image}</dd></div>
 	</dl>
 
-	<UsageHistory {box} workload={name} />
+	<UsageHistory of={{ box, workload: name }} />
 
 	<Table
 		title="Instances"

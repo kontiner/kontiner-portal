@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import Problem from '#lib/Problem.svelte';
+	import UsageHistory from '#lib/UsageHistory.svelte';
 	import { getLogs } from '#lib/api.ts';
 	import { follow } from '#lib/logs.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
@@ -31,13 +32,18 @@
 	};
 </script>
 
-<svelte:head><title>{instance} logs · Kontiner Portal</title></svelte:head>
+<svelte:head><title>{instance} · {box} · Kontiner Portal</title></svelte:head>
 
 <nav aria-label="Breadcrumb" class="text-sm text-stone-500 dark:text-stone-400">
 	<a href="/" class="hover:underline">Boxes</a> /
 	<a href="/boxes/{box}" class="hover:underline">{box}</a>
 </nav>
-<h1 class="mt-1 mb-4 text-xl font-semibold break-all">Logs of {instance}</h1>
+<h1 class="mt-1 mb-4 text-xl font-semibold break-all">{instance}</h1>
+
+{#if !logs.gone}
+	<UsageHistory of={{ box, instance }} />
+	<h2 class="mt-6 mb-2 font-semibold">Logs</h2>
+{/if}
 
 <Problem problem={logs.problem} loadedAt={logs.data && logs.loadedAt} />
 

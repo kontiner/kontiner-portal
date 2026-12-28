@@ -52,7 +52,7 @@
 		<div><dt>Updated</dt><dd>{formatDateTime(b.updatedAt)}, {formatAgo(b.updatedAt, box.now)}</dd></div>
 	</dl>
 
-	<UsageHistory box={name} />
+	<UsageHistory of={{ box: name }} what=" of workloads" />
 
 	<Table
 		title="Workloads"

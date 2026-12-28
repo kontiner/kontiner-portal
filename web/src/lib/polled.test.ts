@@ -13,6 +13,7 @@ async function afterFailure(code: string) {
 	fail = true;
 	await p.load();
 	expect(p.problem).toBe('Problem.');
+	expect(p.gone).toBe(p.data === undefined);
 	return p.data;
 }
 
