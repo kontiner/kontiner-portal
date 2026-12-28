@@ -11,6 +11,18 @@ export interface Box {
 	updatedAt: string;
 }
 
+/** CPU in cores, or memory in bytes, of all instances of a workload. */
+export interface Usage {
+	/** Missing when no instance's use is known. */
+	used?: number;
+	/** Some instances are missing from used. */
+	partial: boolean;
+	/** For all replicas, as is limit. */
+	requested: number;
+	/** Missing when there is none. */
+	limit?: number;
+}
+
 /** One row of a Box's workloads. */
 export interface Workload {
 	name: string;
@@ -20,6 +32,8 @@ export interface Workload {
 	/** Placed. */
 	instances: number;
 	ready: number;
+	cpu: Usage;
+	memory: Usage;
 }
 
 export interface CronJob {

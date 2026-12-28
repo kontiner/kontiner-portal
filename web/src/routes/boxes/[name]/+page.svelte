@@ -5,6 +5,7 @@
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
+	import UsageCell from '#lib/UsageCell.svelte';
 	import { getBox } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { boxStatus, lastRunStatus, volumeStatus, workloadStatus } from '#lib/status.ts';
@@ -50,14 +51,16 @@
 	<Table
 		title="Workloads"
 		empty="This Box has no workloads."
-		columns={['Name', 'Status', 'Ready', 'Image']}
-		numeric={['Ready']}
+		columns={['Name', 'Status', 'Ready', 'CPU cores', 'RAM', 'Image']}
+		numeric={['Ready', 'CPU cores', 'RAM']}
 		items={b.workloads}
 	>
 		{#snippet row(w)}
 			<th scope="row"><a href="/boxes/{name}/workloads/{w.name}" class="hover:underline">{w.name}</a></th>
 			<td class="whitespace-nowrap"><StatusDot status={workloadStatus(w)} /></td>
 			<td class="text-right tabular-nums">{w.ready}/{w.replicas}</td>
+			<td class="text-right tabular-nums"><UsageCell usage={w.cpu} kind="cpu" /></td>
+			<td class="text-right tabular-nums"><UsageCell usage={w.memory} kind="memory" /></td>
 			<td class="break-all">{w.image}</td>
 		{/snippet}
 	</Table>

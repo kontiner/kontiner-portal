@@ -114,6 +114,8 @@ type Workload struct {
 	Replicas  int    `json:"replicas"`  // wanted
 	Instances int    `json:"instances"` // placed, without those being stopped
 	Ready     int    `json:"ready"`
+	CPU       Usage  `json:"cpu"`
+	Memory    Usage  `json:"memory"`
 }
 
 // box returns the Box that the path names, or answers the request and
@@ -215,6 +217,7 @@ func cronJob(j sdk.CronJob) CronJob {
 func workload(wl sdk.Workload) Workload {
 	x := Workload{Name: wl.Name, Image: wl.Image, Replicas: wl.Replicas}
 	x.Instances, x.Ready = count(wl.Instances)
+	x.CPU, x.Memory = usage(wl)
 	return x
 }
 

@@ -2,7 +2,7 @@
 
 A web portal for one [Kontiner](https://github.com/savana-id/kontiner) cluster. The design and the build order are in [PLAN.md](PLAN.md).
 
-**Status: phase 4 of 8, in progress.** Users sign in and see the Boxes that they may see, each with its workloads, their instances with the CPU and RAM that each uses, CronJobs, Services, Ingresses, and volumes, the recent logs of an instance, and the revision history of a Box. Users who may see every Box also see the nodes. Admins manage users and read the activity log. The portal listens only on this computer for now: serving others needs HTTPS and the list of allowed addresses, which come with the installer in phase 8.
+**Status: phase 4 of 8, in progress.** Users sign in and see the Boxes that they may see, each with its workloads, their instances, the CPU and RAM that they use, CronJobs, Services, Ingresses, and volumes, the recent logs of an instance, and the revision history of a Box. Users who may see every Box also see the nodes. Admins manage users and read the activity log. The portal listens only on this computer for now: serving others needs HTTPS and the list of allowed addresses, which come with the installer in phase 8.
 
 ## Run it
 

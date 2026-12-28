@@ -4,6 +4,7 @@
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
+	import UsageCell from '#lib/UsageCell.svelte';
 	import { getWorkload } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { instanceStatus, workloadStatus } from '#lib/status.ts';
@@ -42,6 +43,8 @@
 	<dl class="mb-6 flex flex-wrap gap-x-10 gap-y-3 text-sm [&_dt]:text-stone-500 dark:[&_dt]:text-stone-400">
 		<div><dt>Status</dt><dd><StatusDot status={workloadStatus(w)} /></dd></div>
 		<div><dt>Ready</dt><dd>{w.ready}/{w.replicas}</dd></div>
+		<div><dt>CPU cores</dt><dd><UsageCell usage={w.cpu} kind="cpu" /></dd></div>
+		<div><dt>RAM</dt><dd><UsageCell usage={w.memory} kind="memory" /></dd></div>
 		<div><dt>Image</dt><dd class="break-all">{w.image}</dd></div>
 	</dl>
 
