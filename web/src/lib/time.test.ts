@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatAgo, formatDateTime, formatOffset } from './time.ts';
+import { formatAgo, formatDateTime, formatDayClock, formatOffset, formatSpan, inputDateTime } from './time.ts';
 
 describe('formatOffset', () => {
 	it.each([
@@ -33,4 +33,18 @@ describe('formatAgo', () => {
 		['2026-12-13T11:00:00Z', '12 days ago'],
 		['', 'unknown']
 	])('%s is %s', (at, want) => expect(formatAgo(at, now)).toBe(want));
+});
+
+it.each([
+	[30, '30 s'],
+	[120, '2 min'],
+	[3600, '1 h'],
+	[7200, '2 h']
+])('a span of %d seconds is %s', (seconds, want) => expect(formatSpan(seconds)).toBe(want));
+
+it('writes a time as a date input reads it', () => {
+	const at = new Date(2026, 0, 5, 7, 3).getTime();
+	expect(formatDayClock(at)).toBe('01-05 07:03');
+	expect(inputDateTime(at)).toBe('2026-01-05T07:03');
+	expect(new Date(inputDateTime(at)).getTime()).toBe(at);
 });

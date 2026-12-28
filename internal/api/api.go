@@ -17,6 +17,7 @@ import (
 
 	"github.com/savana-id/kontiner-portal/internal/audit"
 	"github.com/savana-id/kontiner-portal/internal/auth"
+	"github.com/savana-id/kontiner-portal/internal/prometheus"
 )
 
 // Cluster is what the portal needs from the Kontiner master. *sdk.Client
@@ -41,6 +42,7 @@ type Config struct {
 	App     fs.FS // the built web app
 	Auth    *auth.Service
 	Log     audit.Log
+	History *prometheus.Client // nil without usage history
 }
 
 type server struct{ Config }
@@ -77,6 +79,8 @@ func (s *server) routes() []route {
 		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
 		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},
 		{"GET /api/boxes/{box}/revisions", viewers, s.history},
+		{"GET /api/boxes/{box}/usage", viewers, s.boxUsage},
+		{"GET /api/boxes/{box}/workloads/{workload}/usage", viewers, s.workloadUsage},
 		{"GET /api/nodes", unlimited, s.listNodes},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},

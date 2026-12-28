@@ -23,6 +23,7 @@ import (
 	"github.com/savana-id/kontiner-portal/internal/audit"
 	"github.com/savana-id/kontiner-portal/internal/auth"
 	"github.com/savana-id/kontiner-portal/internal/db"
+	"github.com/savana-id/kontiner-portal/internal/prometheus"
 	"github.com/savana-id/kontiner-portal/web"
 )
 
@@ -45,6 +46,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	server := fs.String("server", os.Getenv("PORTAL_SERVER"), "URL of the Kontiner master, https://HOST:PORT (PORTAL_SERVER)")
 	creds := fs.String("credentials", os.Getenv("PORTAL_CREDENTIALS"), "directory with ca.crt, client.crt, and client.key of an operator (PORTAL_CREDENTIALS)")
 	data := fs.String("data", os.Getenv("PORTAL_DATA"), "directory for the portal's database and signing key (PORTAL_DATA)")
+	promURL := fs.String("prometheus", os.Getenv("PORTAL_PROMETHEUS"), "optional URL of the Prometheus of kt setup monitoring, for usage history (PORTAL_PROMETHEUS)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -59,6 +61,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	if err := loopback(*listen); err != nil {
 		return err
+	}
+	var history *prometheus.Client
+	var err error
+	if *promURL != "" {
+		if history, err = prometheus.New(*promURL); err != nil {
+			return fmt.Errorf("--prometheus: %w", err)
+		}
 	}
 	cfg, err := sdk.ConfigFromFiles(*server, *creds+"/ca.crt", *creds+"/client.crt", *creds+"/client.key")
 	if err != nil {
@@ -91,7 +100,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: audit.Log{DB: database}}),
+		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: audit.Log{DB: database}, History: history}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

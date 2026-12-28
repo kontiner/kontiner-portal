@@ -1,0 +1,209 @@
+// Package prometheus reads what a Box used in the past from the Prometheus that
+// kt setup monitoring installs. What is used now comes from the master.
+package prometheus
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	timeout   = 15 * time.Second
+	maxAnswer = 4 << 20
+)
+
+// Client asks for the usage of one Box at a time. The queries are
+// made here, never from what a browser sends.
+type Client struct {
+	query  string // the URL of its range queries
+	client *http.Client
+}
+
+// New returns a client for the Prometheus at address, http(s)://HOST[:PORT][/PATH].
+func New(address string) (*Client, error) {
+	u, err := url.Parse(address)
+	// The address is not repeated in the error: it can hold a password.
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("the Prometheus address must be http://HOST:PORT or https://HOST:PORT, without a password")
+	}
+	return &Client{query: u.JoinPath("api/v1/query_range").String(), client: &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("unexpected redirect")
+		},
+	}}, nil
+}
+
+// Resolution is the shortest time between two values. The master is scraped
+// more often.
+const Resolution = 30 * time.Second
+
+// steps are those that a time axis reads well with.
+var steps = []time.Duration{Resolution, time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute, 30 * time.Minute,
+	time.Hour, 2 * time.Hour, 6 * time.Hour, 24 * time.Hour}
+
+// maxValues is about as many as a chart can show.
+const maxValues = 180
+
+// Range is a span of time with a value every Step, Start and End included.
+type Range struct {
+	Start, End time.Time
+	Step       time.Duration
+}
+
+// Between returns the Range from about start to end, with a Step that suits
+// it.
+func Between(start, end time.Time) Range {
+	end = end.UTC().Truncate(Resolution) // so that the values stay in place between two calls
+	span := end.Sub(start)
+	step := steps[len(steps)-1]
+	for _, s := range steps {
+		if span <= maxValues*s {
+			step = s
+			break
+		}
+	}
+	return Range{Start: end.Add(-max(span, 0).Truncate(step)), End: end, Step: step}
+}
+
+// Averaged reports whether each value is the average of the Step before it,
+// and not the use at one moment.
+func (r Range) Averaged() bool { return r.Step > Resolution }
+
+func (r Range) points() int { return int(r.End.Sub(r.Start)/r.Step) + 1 }
+
+// Series is the use of all instances together at each time of a Range.
+type Series struct {
+	// Values has nil where the use is not known, and 0 where nothing ran.
+	Values []*float64
+	// Partial are the indexes of the values that some instances are missing
+	// from.
+	Partial []int
+}
+
+// Usage returns the CPU use in cores and the memory use in bytes of one
+// workload of a Box, or of all of them when workload is empty. CronJob runs are
+// left out.
+func (p *Client) Usage(ctx context.Context, box, workload string, r Range) (cpu, memory Series, err error) {
+	form := url.Values{"query": {usageQuery(box, workload, r)}, "start": {unix(r.Start)}, "end": {unix(r.End)},
+		"step": {strconv.FormatFloat(r.Step.Seconds(), 'f', -1, 64)}, "timeout": {timeout.String()}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.query, strings.NewReader(form.Encode()))
+	if err != nil {
+		return cpu, memory, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := p.client.Do(req)
+	if err != nil {
+		return cpu, memory, err
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
+	if err != nil {
+		return cpu, memory, err
+	}
+	var a answer
+	if err := json.Unmarshal(raw, &a); err != nil || a.Status != "success" || a.Data.Type != "matrix" {
+		return cpu, memory, fmt.Errorf("Prometheus answered with status %d: %.200q", res.StatusCode, a.Error)
+	}
+	cpu.Values, memory.Values = make([]*float64, r.points()), make([]*float64, r.points())
+	for _, s := range a.Data.Result {
+		for _, v := range s.Values {
+			i := int(math.Round((v.at - float64(r.Start.Unix())) / r.Step.Seconds()))
+			if i < 0 || i >= r.points() || math.IsNaN(v.value) || math.IsInf(v.value, 0) {
+				continue
+			}
+			switch s.Metric["what"] {
+			case "cpu":
+				cpu.Values[i] = &v.value
+			case "memory":
+				memory.Values[i] = &v.value
+			case "cpu missing":
+				cpu.Partial = append(cpu.Partial, i)
+			case "memory missing":
+				memory.Partial = append(memory.Partial, i)
+			}
+		}
+	}
+	return cpu, memory, nil
+}
+
+func unix(t time.Time) string { return strconv.FormatInt(t.Unix(), 10) }
+
+type answer struct {
+	Status string `json:"status"`
+	Error  string `json:"error"`
+	Data   struct {
+		Type   string `json:"resultType"`
+		Result []struct {
+			Metric map[string]string `json:"metric"`
+			Values []sample          `json:"values"`
+		} `json:"result"`
+	} `json:"data"`
+}
+
+// sample is [time, "value"].
+type sample struct{ at, value float64 }
+
+func (s *sample) UnmarshalJSON(b []byte) error {
+	var value string
+	if err := json.Unmarshal(b, &[]any{&s.at, &value}); err != nil {
+		return err
+	}
+	var err error
+	s.value, err = strconv.ParseFloat(value, 64)
+	return err
+}
+
+// usageQuery asks for four series at once, told apart by the label what: the
+// use of the CPU and of the memory, and how many running instances are
+// missing from each.
+func usageQuery(box, workload string, r Range) string {
+	over := func(function, query string) string {
+		if !r.Averaged() {
+			return query
+		}
+		// One moment would hide what happened between two values.
+		every := max(Resolution, r.Step/60)
+		return fmt.Sprintf("%s((%s)[%ds:%ds])", function, query, int(r.Step.Seconds()), int(every.Seconds()))
+	}
+	// Only what the master itself reports: an application that Prometheus
+	// scrapes too can give its own metrics any name and Box.
+	job := `job="kontiner"`
+	of := job + `,box=` + strconv.Quote(box)
+	existed := `kontiner_box_revision{` + of + `,state="desired"}`
+	if workload != "" {
+		of += `,workload=` + strconv.Quote(workload)
+		existed = `kontiner_workload_replicas{` + of + `,state="desired"}`
+	}
+	// The workloads that the Box had at the time, without its CronJobs.
+	had := ` and on (workload) kontiner_workload_replicas{` + of + `,state="desired"}`
+	// The master repeats the last use of an instance whose worker is
+	// silent. After a minute it does not count as known.
+	heartbeat := `kontiner_worker_last_heartbeat_timestamp_seconds{` + job + `}`
+	reporting := `(kontiner_instance_info{` + of + `} and on (worker) (timestamp(` + heartbeat + `) - ` + heartbeat + ` <= 60))`
+	running := `(kontiner_instance_info{` + of + `,phase=~"Running|Ready"}` + had + `)`
+	var parts []string
+	for _, m := range []struct{ what, metric string }{{"cpu", "kontiner_instance_cpu_cores"}, {"memory", "kontiner_instance_memory_bytes"}} {
+		known := `max by (instance_id) (` + m.metric + `{` + of + `}` + had + ` and on (instance_id) ` + reporting + `)`
+		// Nothing runs: 0, if the master was there to say so and
+		// the Box or the workload existed.
+		none := `(0 * max(` + existed + `) unless count(` + running + `))`
+		parts = append(parts,
+			label(over("avg_over_time", `sum(`+known+`) or `+none), m.what),
+			label(over("max_over_time", `count(`+running+` unless on (instance_id) `+known+`)`), m.what+" missing"))
+	}
+	return strings.Join(parts, " or ")
+}
+
+func label(query, what string) string {
+	return `label_replace(` + query + `, "what", "` + what + `", "", "")`
+}

@@ -285,6 +285,36 @@ export async function listBoxes(signal?: AbortSignal): Promise<Box[]> {
 export const getBox = (name: string, signal?: AbortSignal) =>
 	call<BoxDetail>('GET', `/api/boxes/${encodeURIComponent(name)}`, undefined, signal);
 
+/** CPU in cores, or memory in bytes, at regular times. */
+export interface UsageSeries {
+	/** null where the use is not known, 0 where nothing ran. */
+	values: (number | null)[];
+	/** Indexes of values that some instances are missing from. */
+	partial: number[];
+}
+
+export interface UsageHistory {
+	/** false when the portal has no Prometheus; the rest is then empty. */
+	on: boolean;
+	/** The time of the first value. */
+	start?: string;
+	/** Seconds between two values. */
+	step: number;
+	/** Each value is the average of the step before it. */
+	averaged: boolean;
+	cpu: UsageSeries;
+	memory: UsageSeries;
+}
+
+/** Up to now, or between two times in the form of Date.toISOString. */
+export type UsageRange = { range: '1h' | '6h' | '24h' | '7d' } | { from: string; to: string };
+
+/** The past of one workload, or of all in the Box without one. The server checks the range. */
+export function getUsageHistory(box: string, workload: string | undefined, range: UsageRange, signal?: AbortSignal) {
+	const of = workload === undefined ? '' : `/workloads/${encodeURIComponent(workload)}`;
+	return call<UsageHistory>('GET', `/api/boxes/${encodeURIComponent(box)}${of}/usage?${new URLSearchParams({ ...range })}`, undefined, signal);
+}
+
 /** What a revision did to one member of the Box. */
 export interface Change {
 	kind: string;

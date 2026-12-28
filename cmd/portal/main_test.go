@@ -22,7 +22,7 @@ func TestListenOnlyOnLoopback(t *testing.T) {
 }
 
 func TestRunRefusesBadOptions(t *testing.T) {
-	for _, v := range []string{"PORTAL_SERVER", "PORTAL_CREDENTIALS", "PORTAL_DATA"} {
+	for _, v := range []string{"PORTAL_SERVER", "PORTAL_CREDENTIALS", "PORTAL_DATA", "PORTAL_PROMETHEUS"} {
 		t.Setenv(v, "")
 	}
 	dir := t.TempDir()
@@ -31,6 +31,7 @@ func TestRunRefusesBadOptions(t *testing.T) {
 		"--data is":    {},
 		"--server and": {"--data", dir},
 		"loopback":     append(slices.Clone(master), "x", "--listen", "0.0.0.0:0"),
+		"--prometheus": append(slices.Clone(master), "x", "--prometheus", "127.0.0.1:9090"),
 		"no such file": append(slices.Clone(master), t.TempDir()),
 		"usage":        {"--data", dir, "reset-password"},
 		"no such user": {"--data", dir, "reset-password", "ghost"},

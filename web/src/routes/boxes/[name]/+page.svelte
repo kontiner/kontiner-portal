@@ -4,6 +4,7 @@
 	import BoxTabs from '#lib/BoxTabs.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
+	import UsageHistory from '#lib/UsageHistory.svelte';
 	import Table from '#lib/Table.svelte';
 	import UsageCell from '#lib/UsageCell.svelte';
 	import { getBox } from '#lib/api.ts';
@@ -50,6 +51,8 @@
 		</div>
 		<div><dt>Updated</dt><dd>{formatDateTime(b.updatedAt)}, {formatAgo(b.updatedAt, box.now)}</dd></div>
 	</dl>
+
+	<UsageHistory box={name} />
 
 	<Table
 		title="Workloads"

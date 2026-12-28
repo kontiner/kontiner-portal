@@ -292,27 +292,36 @@ type Instance struct {
 }
 
 func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b, wl := s.workload(w, r, u)
+	if wl == nil {
+		return
+	}
+	out := WorkloadDetail{Workload: workload(*wl), Box: b.Name, Revision: b.Revision, Items: make([]Instance, 0, len(wl.Instances))}
+	for _, in := range wl.Instances {
+		x := Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
+			Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason}
+		if u := in.Usage; u != nil {
+			x.CPUCores, x.MemoryBytes, x.ReportedAt = u.CPUCores, u.MemoryBytes, u.ReportedAt
+		}
+		out.Items = append(out.Items, x)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// workload returns the workload that the path names and its Box, or answers the
+// request and returns nil.
+func (s *server) workload(w http.ResponseWriter, r *http.Request, u auth.User) (*sdk.Box, *sdk.Workload) {
 	b := s.box(w, r, u)
 	if b == nil {
-		return
+		return nil, nil
 	}
-	for _, wl := range b.Workloads {
-		if wl.Name != r.PathValue("workload") {
-			continue
+	for i := range b.Workloads {
+		if b.Workloads[i].Name == r.PathValue("workload") {
+			return b, &b.Workloads[i]
 		}
-		out := WorkloadDetail{Workload: workload(wl), Box: b.Name, Revision: b.Revision, Items: make([]Instance, 0, len(wl.Instances))}
-		for _, in := range wl.Instances {
-			x := Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
-				Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason}
-			if u := in.Usage; u != nil {
-				x.CPUCores, x.MemoryBytes, x.ReportedAt = u.CPUCores, u.MemoryBytes, u.ReportedAt
-			}
-			out.Items = append(out.Items, x)
-		}
-		writeJSON(w, http.StatusOK, out)
-		return
 	}
 	writeError(w, http.StatusNotFound, "not_found", "This Box has no such workload.")
+	return nil, nil
 }
 
 func noBox(w http.ResponseWriter) {
