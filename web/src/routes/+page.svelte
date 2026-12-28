@@ -5,7 +5,7 @@
 	import UsageCell from '#lib/UsageCell.svelte';
 	import { listBoxes } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
-	import { session } from '#lib/session.svelte.ts';
+	import { mayApply, session } from '#lib/session.svelte.ts';
 	import { boxStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
@@ -32,6 +32,7 @@
 		aria-label="Search Boxes by name"
 		class="ml-auto w-56 rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900"
 	/>
+	{#if mayApply(session.user)}<Button.Root href="/apply" class={button}>Apply manifest</Button.Root>{/if}
 	<Button.Root
 		onclick={() => list.load()}
 		class={button}
@@ -49,7 +50,7 @@
 		{#if session.user?.boxes}
 			None of the Boxes that you may see exist: {session.user.boxes.join(', ') || 'your list is empty'}.
 		{:else}
-			This cluster has no Boxes yet. Create one with <code>kt apply</code>.
+			This cluster has no Boxes yet. {#if mayApply(session.user)}Apply a manifest to create one.{:else}Create one with <code>kt apply</code>.{/if}
 		{/if}
 	</p>
 {:else if shown.length === 0}

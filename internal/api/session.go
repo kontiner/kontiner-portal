@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/savana-id/kontiner-portal/internal/audit"
@@ -25,7 +26,11 @@ const (
 // handler runs.
 func (s *server) guard(r route) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		req.Body = http.MaxBytesReader(w, req.Body, maxBody)
+		limit := int64(maxBody)
+		if strings.HasPrefix(req.URL.Path, "/api/manifest") {
+			limit = maxManifestBody
+		}
+		req.Body = http.MaxBytesReader(w, req.Body, limit)
 		if r.access == anyone {
 			r.handle(w, req, auth.User{})
 			return

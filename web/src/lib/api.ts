@@ -339,6 +339,24 @@ export const getRoom = (box: string, workload: string, l: Limits) =>
 export const restartWorkload = (box: string, workload: string, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}/restart`, { revision });
 
+/** What applying a manifest would change now. */
+export interface ManifestPreview {
+	box: string;
+	/** The Box's, or 0 for one that does not exist yet. */
+	revision: number;
+	/** False when the Box has all of it already. */
+	changed: boolean;
+	changes: Change[];
+	/** Shows the server that this was previewed. */
+	token: string;
+}
+
+export const previewManifest = (manifest: string) => call<ManifestPreview>('POST', '/api/manifest/preview', { manifest });
+
+/** Applies what was previewed, if the Box is still at that revision. */
+export const applyManifest = (manifest: string, { box, revision, token }: ManifestPreview) =>
+	call<{ operation: string }>('POST', '/api/manifest', { manifest, box, revision, token });
+
 /** The names of a workload's variables; the values are asked for one by one. */
 export interface Environment {
 	/** The Box's. */
