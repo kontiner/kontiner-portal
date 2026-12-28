@@ -64,16 +64,18 @@ func (c *changingCluster) Scale(_ context.Context, box, workload string, replica
 	return res, nil
 }
 
-// Rollback has no condition on the revision, as in Kontiner.
-func (c *changingCluster) Rollback(_ context.Context, box string, to int64, _ sdk.ActionOptions) (*sdk.Result, error) {
+func (c *changingCluster) Rollback(_ context.Context, box string, to int64, o sdk.ActionOptions) (*sdk.Result, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.calls = append(c.calls, fmt.Sprintf("%s to %d", box, to))
+	c.calls = append(c.calls, fmt.Sprintf("%s to %d if %d", box, to, o.IfRevision))
 	if c.race != nil {
 		c.race()
 	}
 	if c.scaleErr != nil {
 		return nil, c.scaleErr
+	}
+	if o.IfRevision != 0 && o.IfRevision != c.revision {
+		return nil, &sdk.APIError{Status: 412, Code: "conflict", Message: "stale revision"}
 	}
 	if to == 1 { // forgotten
 		return nil, &sdk.APIError{Status: 404, Code: "not_found", Message: "store: key not found"}
@@ -150,7 +152,7 @@ func TestScale(t *testing.T) {
 		p := newPortal(t, cluster)
 		go Follow(t.Context(), cluster, p.cfg.Log, 5*time.Millisecond)
 		c := p.signIn(who)
-		if got := strings.TrimSpace(p.want(c, "POST", scaleWeb, `{"replicas":3,"revision":4}`, 202)); got != `{"operation":"op-5","overlapped":false}` {
+		if got := strings.TrimSpace(p.want(c, "POST", scaleWeb, `{"replicas":3,"revision":4}`, 202)); got != `{"operation":"op-5"}` {
 			t.Errorf("%s: %s", who, got)
 		}
 		if want := []string{"shop/web 3 if 4"}; !slices.Equal(cluster.calls, want) {
@@ -359,10 +361,10 @@ func TestRollback(t *testing.T) {
 			p := newPortal(t, cluster)
 			go Follow(t.Context(), cluster, p.cfg.Log, 5*time.Millisecond)
 			c := p.signIn(who)
-			if got := strings.TrimSpace(p.want(c, "POST", rollbackShop, `{"to":2,"revision":4}`, 202)); got != `{"operation":"op-5","overlapped":false}` {
+			if got := strings.TrimSpace(p.want(c, "POST", rollbackShop, `{"to":2,"revision":4}`, 202)); got != `{"operation":"op-5"}` {
 				t.Errorf("%s: %s", who, got)
 			}
-			if want := []string{"shop to 2"}; !slices.Equal(cluster.calls, want) {
+			if want := []string{"shop to 2 if 4"}; !slices.Equal(cluster.calls, want) {
 				t.Errorf("%s: the master got %q, want %q", who, cluster.calls, want)
 			}
 			start := who + " shop started: revision 4 to the content of 2"
@@ -384,13 +386,16 @@ func TestRollbackConflict(t *testing.T) {
 	if len(cluster.calls) != 0 {
 		t.Errorf("the master got %q", cluster.calls)
 	}
-	// Someone is faster by a moment: Kontiner cannot refuse it, so say so.
+	// Someone is faster by a moment: the master refuses.
 	cluster.set(func() { cluster.race = func() { cluster.revision = 5 } })
-	if got := strings.TrimSpace(p.want(c, "POST", rollbackShop, `{"to":2,"revision":4}`, 202)); got != `{"operation":"op-6","overlapped":true}` {
+	if got := code(t, p.want(c, "POST", rollbackShop, `{"to":2,"revision":4}`, 409)); got != "box_changed" {
 		t.Error(got)
 	}
+	if len(cluster.operations) != 1 { // op-billing
+		t.Errorf("operations: %v", cluster.operations)
+	}
 	eventually(t, p.cfg.Log, "operator shop refused: revision 3 to the content of 2: the Box had changed",
-		"operator shop started: revision 4 to the content of 2 (on top of a change to revision 5 by someone else)")
+		"operator shop refused: revision 4 to the content of 2: the Box had changed")
 }
 
 func TestRollbackNotAllowed(t *testing.T) {
@@ -438,6 +443,7 @@ func TestRollbackRefusedByTheMaster(t *testing.T) {
 	}{
 		{&sdk.APIError{Status: 409, Code: "conflict", Message: "another operation is in progress for this box"}, 409, "box_busy", "refused: revision 4 to the content of 2: another change was in progress"},
 		{&sdk.APIError{Status: 400, Code: "invalid", Message: "invalid manifest", Problems: []string{"Config app is gone"}}, 400, "invalid", "refused: revision 4 to the content of 2: not valid"},
+		{fmt.Errorf("%w: upgrade it", sdk.ErrIncompatible), 502, "cluster_too_old", "refused: revision 4 to the content of 2: Kontiner is too old"},
 		{&sdk.TransportError{Err: errors.New("timeout")}, 502, "result_unknown", "unknown: revision 4 to the content of 2: the master did not answer"},
 	} {
 		cluster.set(func() { cluster.scaleErr = x.err })

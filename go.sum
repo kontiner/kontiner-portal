@@ -52,8 +52,8 @@ github.com/prometheus/procfs v0.16.1 h1:hZ15bTNuirocR6u0JZ6BAHHmwS1p8B4P6MRqxtzM
 github.com/prometheus/procfs v0.16.1/go.mod h1:teAbpZRB1iIAJYREa1LsoWUXykVXA1KlTmWl8x/U+Is=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
-github.com/savana-id/kontiner v0.1.54 h1:YPvqnnuGRvhiFF1WMZQkhfLeVLkFXUS1pdjmxquE9Q4=
-github.com/savana-id/kontiner v0.1.54/go.mod h1:zXImW58x9Q0jnWFYgSRET27ePoWFs0KxJzbZgTFPcsc=
+github.com/savana-id/kontiner v0.1.55 h1:S4vX90d46AHyx+a4D2T8OMOtQsQKraXFl1bdoDHeZXY=
+github.com/savana-id/kontiner v0.1.55/go.mod h1:zXImW58x9Q0jnWFYgSRET27ePoWFs0KxJzbZgTFPcsc=
 github.com/sirupsen/logrus v1.10.2 h1:G2SED73/qrAu6YwbdxOD6peLkCBI3z7L+ykJFTXJBBo=
 github.com/sirupsen/logrus v1.10.2/go.mod h1:SLEg8TqYulVKKfIGHldVp2K2aYz2DKSVBq4g/H5bR7Q=
 github.com/soheilhy/cmux v0.1.5 h1:jjzc5WVemNEDTLwv9tlmemhC73tI08BNOIGwBOo10Js=

@@ -45,7 +45,7 @@
 <div class="mt-1 mb-4 flex flex-wrap items-center gap-3">
 	<h1 class="text-xl font-semibold break-all">{name}</h1>
 	<div class="ml-auto flex gap-3">
-		{#if w && mayChange(session.user, box)}
+		{#if w && !w.plugin && mayChange(session.user, box)}
 			<Button.Root onclick={() => { opened++; scaling = true; }} class={button}>Change replicas</Button.Root>
 		{/if}
 		<Button.Root onclick={() => workload.load()} class={button}>Refresh</Button.Root>

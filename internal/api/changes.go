@@ -35,9 +35,6 @@ type ScaleRequest struct {
 // Started is the answer to a change that the master has accepted.
 type Started struct {
 	Operation string `json:"operation"` // rolls it out
-	// Overlapped: someone else changed the Box just before, unseen by the
-	// user, and this change came on top. Only a rollback can say so.
-	Overlapped bool `json:"overlapped"`
 }
 
 func (s *server) scale(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -80,9 +77,7 @@ func (s *server) rollback(w http.ResponseWriter, r *http.Request, u auth.User) {
 	}
 	s.change(w, r, u, b, req.Revision, "roll back", b.Name, fmt.Sprintf("revision %d to the content of %d", req.Revision, req.To),
 		func(ctx context.Context) (*sdk.Result, error) {
-			// Kontiner has no condition on the revision for this call. change has
-			// just compared it, and sees afterwards if someone was faster.
-			res, err := s.Cluster.Rollback(ctx, b.Name, req.To, sdk.ActionOptions{})
+			res, err := s.Cluster.Rollback(ctx, b.Name, req.To, sdk.ActionOptions{IfRevision: req.Revision})
 			if errors.Is(err, sdk.ErrNotFound) {
 				return nil, errNoRevision
 			}
@@ -120,20 +115,18 @@ func (s *server) change(w http.ResponseWriter, r *http.Request, u auth.User, b *
 	var api *sdk.APIError
 	switch {
 	case err == nil:
-		over := res.Revision > revision+1
-		if over {
-			change += fmt.Sprintf(" (on top of a change to revision %d by someone else)", res.Revision-1)
-		}
 		s.Log.Start(r.Context(), audit.Entry{At: time.Now(), User: u.Name, Action: action, Target: target, Source: address(r)}, res.OperationID, change)
-		writeJSON(w, http.StatusAccepted, Started{res.OperationID, over})
+		writeJSON(w, http.StatusAccepted, Started{res.OperationID})
 	case errors.Is(err, errNoRevision):
 		refuse(http.StatusNotFound, "no_revision", "Kontiner no longer has this revision.", "no such revision")
+	case errors.Is(err, sdk.ErrIncompatible):
+		refuse(http.StatusBadGateway, "cluster_too_old", "This version of Kontiner cannot make this change safely. Upgrade it first.", "Kontiner is too old")
 	case errors.Is(err, sdk.ErrPrecondition):
 		refuse(http.StatusConflict, "box_changed", changed, "the Box had changed")
 	case errors.Is(err, sdk.ErrConflict):
 		refuse(http.StatusConflict, "box_busy", "Another change of this Box is still in progress. Try again when it has ended.", "another change was in progress")
 	case errors.Is(err, sdk.ErrInvalid) && errors.As(err, &api):
-		if strings.Contains(api.Message, "is the agent of plugin") { // the SDK has no other sign of it
+		if strings.Contains(api.Message, "is the agent of plugin") { // the SDK has no other sign of it in an error
 			refuse(http.StatusForbidden, "plugin_managed", "A plugin manages this workload, so it cannot be changed here.", "managed by a plugin")
 			return
 		}

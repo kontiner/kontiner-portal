@@ -13,13 +13,13 @@
 	let seen = $state.raw<{ revision: number; comparison?: Comparison }>();
 	let problem = $state('');
 	let busy = $state(false);
-	let made = $state.raw<{ overlapped: boolean; operation: Polled<Operation> }>();
+	let made = $state.raw<Polled<Operation>>();
 
-	const result = $derived(made?.operation.data);
+	const result = $derived(made?.data);
 	const failed = $derived(result?.done && result.phase !== 'Succeeded');
 	const message = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong.');
 
-	$effect(() => made?.operation.start());
+	$effect(() => made?.start());
 	$effect(() => {
 		if (result?.done) onchange();
 	});
@@ -43,8 +43,8 @@
 		problem = '';
 		busy = true;
 		try {
-			const { operation, overlapped } = await rollBack(box, to, seen.revision);
-			made = { overlapped, operation: follow(box, operation) };
+			const { operation } = await rollBack(box, to, seen.revision);
+			made = follow(box, operation);
 			onchange();
 		} catch (err) {
 			problem = message(err);
@@ -71,13 +71,8 @@
 				<p>The Box has the content of revision {to} again, as a new revision.</p>
 			{/if}
 		</div>
-		{#if made.overlapped}
-			<p class="text-amber-700 dark:text-amber-400">
-				Someone else changed the Box a moment before, and the rollback replaced that change too. See the history.
-			</p>
-		{/if}
-		{#if made.operation.problem && !result?.done}
-			<p role="alert" class="text-red-700 dark:text-red-400">{made.operation.problem}</p>
+		{#if made.problem && !result?.done}
+			<p role="alert" class="text-red-700 dark:text-red-400">{made.problem}</p>
 		{/if}
 		{#if !failed}<p>The next apply from Git replaces it. To keep it, change the manifest too.</p>{/if}
 		<div class="flex justify-end"><Button.Root onclick={onclose} class={button}>Close</Button.Root></div>
