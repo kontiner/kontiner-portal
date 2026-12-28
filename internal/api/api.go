@@ -15,6 +15,9 @@ import (
 	"time"
 
 	"github.com/savana-id/kontiner/sdk"
+
+	"github.com/savana-id/kontiner-portal/internal/audit"
+	"github.com/savana-id/kontiner-portal/internal/auth"
 )
 
 // Cluster is what the portal needs from the Kontiner master. *sdk.Client
@@ -23,24 +26,71 @@ type Cluster interface {
 	ListBoxes(ctx context.Context) ([]sdk.BoxSummary, error)
 }
 
-type server struct{ cluster Cluster }
+// Config is what the handler needs.
+type Config struct {
+	Cluster Cluster
+	App     fs.FS // the built web app
+	Auth    *auth.Service
+	Log     audit.Log
+}
 
-// New returns the portal's handler. app holds the built web app.
-func New(cluster Cluster, app fs.FS) http.Handler {
-	s := &server{cluster}
+type server struct{ Config }
+
+// access is who may call a route.
+type access int
+
+const (
+	anyone    access = iota // no session needed
+	signedIn                // also before the first password is changed
+	viewers                 // every role
+	operators               // operator and admin
+	admins
+)
+
+type route struct {
+	pattern string
+	access  access
+	handle  func(http.ResponseWriter, *http.Request, auth.User)
+}
+
+// routes is every route of the API. A handler that names or lists a Box also
+// checks User.MayUseBox.
+func (s *server) routes() []route {
+	return []route{
+		{"POST /api/session", anyone, s.signIn},
+		{"POST /api/session/refresh", anyone, s.refresh},
+		{"GET /api/session", signedIn, s.session},
+		{"DELETE /api/session", signedIn, s.signOut},
+		{"POST /api/password", signedIn, s.changePassword},
+		{"GET /api/boxes", viewers, s.listBoxes},
+	}
+}
+
+// New returns the portal's handler.
+func New(cfg Config) http.Handler {
+	s := &server{cfg}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/boxes", s.listBoxes)
+	for _, r := range s.routes() {
+		mux.HandleFunc(r.pattern, s.guard(r))
+	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such API route")
 	})
-	mux.Handle("/", webApp(app))
+	mux.Handle("/", webApp(cfg.App))
 	return protect(mux)
 }
 
 // protect adds the headers every response needs, and refuses a request whose
-// Host is not this computer. Without sign-in, a website could otherwise point
-// its own name at 127.0.0.1 and read the cluster through the user's browser.
+// Host is not this computer, so that a website cannot point its own name at
+// 127.0.0.1 and call the portal through the user's browser.
 func protect(next http.Handler) http.Handler {
+	// Refuses changes sent by another website's page. The cookies are also
+	// SameSite=Strict.
+	csrf := http.NewCrossOriginProtection()
+	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusForbidden, "forbidden", "the request comes from another website")
+	}))
+	next = csrf.Handler(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -82,14 +132,17 @@ type BoxList struct {
 	Items []Box `json:"items"`
 }
 
-func (s *server) listBoxes(w http.ResponseWriter, r *http.Request) {
-	boxes, err := s.cluster.ListBoxes(r.Context())
+func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) {
+	boxes, err := s.Cluster.ListBoxes(r.Context())
 	if err != nil {
 		clusterError(w, r, err)
 		return
 	}
 	out := BoxList{Items: make([]Box, 0, len(boxes))}
 	for _, b := range boxes {
+		if !u.MayUseBox(b.Name) {
+			continue
+		}
 		out.Items = append(out.Items, Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
 			LastOperationPhase: b.LastOperationPhase, Instances: b.Instances, Ready: b.Ready, UpdatedAt: b.UpdatedAt})
 	}

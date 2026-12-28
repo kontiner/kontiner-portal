@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -20,15 +22,42 @@ func TestListenOnlyOnLoopback(t *testing.T) {
 }
 
 func TestRunRefusesBadOptions(t *testing.T) {
-	t.Setenv("PORTAL_SERVER", "")
-	t.Setenv("PORTAL_CREDENTIALS", "")
+	for _, v := range []string{"PORTAL_SERVER", "PORTAL_CREDENTIALS", "PORTAL_DATA"} {
+		t.Setenv(v, "")
+	}
+	dir := t.TempDir()
+	master := []string{"--data", dir, "--server", "https://127.0.0.1:1", "--credentials"}
 	for want, args := range map[string][]string{
-		"required":     {},
-		"loopback":     {"--server", "https://127.0.0.1:1", "--credentials", "x", "--listen", "0.0.0.0:0"},
-		"no such file": {"--server", "https://127.0.0.1:1", "--credentials", t.TempDir()},
+		"--data is":    {},
+		"--server and": {"--data", dir},
+		"loopback":     append(slices.Clone(master), "x", "--listen", "0.0.0.0:0"),
+		"no such file": append(slices.Clone(master), t.TempDir()),
+		"usage":        {"--data", dir, "reset-password"},
+		"no user":      {"--data", dir, "reset-password", "ghost"},
 	} {
-		if err := run(context.Background(), args, io.Discard); err == nil || !strings.Contains(err.Error(), want) {
+		if err := run(context.Background(), args, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("run(%q) = %v, want an error with %q", args, err, want)
 		}
+	}
+}
+
+func TestResetPassword(t *testing.T) {
+	dir := t.TempDir()
+	database, users, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close() // stays open: the command works while the portal runs
+	if _, err := users.FirstAdmin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := run(context.Background(), []string{"--data", dir, "reset-password", "admin"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	password := strings.TrimSpace(out.String()[strings.LastIndex(out.String(), ":")+1:])
+	u, _, err := users.SignIn(context.Background(), "admin", password, "127.0.0.1")
+	if err != nil || !u.MustChangePassword {
+		t.Errorf("sign in with the new password: %+v %v", u, err)
 	}
 }

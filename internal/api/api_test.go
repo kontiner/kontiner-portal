@@ -27,6 +27,23 @@ var app = fstest.MapFS{
 	"_app/immutable/start.x.js": {Data: []byte("start")},
 }
 
+// handler is the portal as the user viewer sees it.
+func handler(t *testing.T, cluster Cluster, app fstest.MapFS) http.Handler {
+	t.Helper()
+	p := newPortal(t, cluster)
+	_, tokens, err := p.cfg.Auth.SignIn(t.Context(), "viewer", password, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := p.cfg
+	cfg.App = app
+	h := New(cfg)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: accessCookie, Value: tokens.Access})
+		h.ServeHTTP(w, r)
+	})
+}
+
 func get(h http.Handler, method, target, host string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, target, nil)
 	r.Host = host
@@ -36,8 +53,9 @@ func get(h http.Handler, method, target, host string) *httptest.ResponseRecorder
 }
 
 func TestListBoxes(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 12, 25, 7, 3, 27, 0, time.UTC)
-	h := New(fakeCluster{boxes: []sdk.BoxSummary{{Name: "shop", Revision: 4, LastSucceededRevision: 3, LastOperation: "op-1",
+	h := handler(t, fakeCluster{boxes: []sdk.BoxSummary{{Name: "shop", Revision: 4, LastSucceededRevision: 3, LastOperation: "op-1",
 		LastOperationPhase: "Failed", Instances: 2, Ready: 1, UpdatedAt: at}}}, app)
 	w := get(h, "GET", "/api/boxes", "localhost:8080")
 	want := `{"items":[{"name":"shop","revision":4,"lastSucceededRevision":3,"lastOperationPhase":"Failed","instances":2,"ready":1,"updatedAt":"2026-12-25T07:03:27Z"}]}`
@@ -48,18 +66,19 @@ func TestListBoxes(t *testing.T) {
 		t.Errorf("Cache-Control %q", w.Header().Get("Cache-Control"))
 	}
 	// No Boxes is an empty list, not null.
-	if w = get(New(fakeCluster{}, app), "GET", "/api/boxes", "localhost"); strings.TrimSpace(w.Body.String()) != `{"items":[]}` {
+	if w = get(handler(t, fakeCluster{}, app), "GET", "/api/boxes", "localhost"); strings.TrimSpace(w.Body.String()) != `{"items":[]}` {
 		t.Errorf("empty: %s", w.Body)
 	}
 }
 
 func TestClusterErrorsHideDetails(t *testing.T) {
+	t.Parallel()
 	for code, err := range map[string]error{
 		"cluster_unreachable": &sdk.TransportError{Err: errors.New("dial tcp 10.1.2.3:6443: refused")},
 		"cluster_refused":     &sdk.APIError{Status: 401, Code: "unauthenticated", Message: "identity 10.1.2.3 revoked"},
 		"cluster_error":       &sdk.APIError{Status: 500, Code: "internal", Message: "10.1.2.3"},
 	} {
-		w := get(New(fakeCluster{err: err}, app), "GET", "/api/boxes", "localhost")
+		w := get(handler(t, fakeCluster{err: err}, app), "GET", "/api/boxes", "localhost")
 		var b ErrorBody
 		if jerr := json.Unmarshal(w.Body.Bytes(), &b); jerr != nil || w.Code != http.StatusBadGateway || b.Error.Code != code || b.Error.Message == "" {
 			t.Errorf("%s: %d %s", code, w.Code, w.Body)
@@ -71,7 +90,8 @@ func TestClusterErrorsHideDetails(t *testing.T) {
 }
 
 func TestOnlyLocalHost(t *testing.T) {
-	h := New(fakeCluster{}, app)
+	t.Parallel()
+	h := handler(t, fakeCluster{}, app)
 	for host, want := range map[string]int{
 		"localhost:8080": 200, "LOCALHOST": 200, "127.0.0.1:8080": 200, "[::1]:8080": 200, "[::1]": 200,
 		"evil.example": 403, "localhost.evil.example:8080": 403, "192.168.1.5:8080": 403, "": 403,
@@ -85,7 +105,8 @@ func TestOnlyLocalHost(t *testing.T) {
 }
 
 func TestRoutes(t *testing.T) {
-	h := New(fakeCluster{}, app)
+	t.Parallel()
+	h := handler(t, fakeCluster{}, app)
 	for _, c := range []struct {
 		method, path string
 		code         int
@@ -108,7 +129,7 @@ func TestRoutes(t *testing.T) {
 			t.Errorf("%s %s: security headers missing", c.method, c.path)
 		}
 	}
-	if w := get(New(fakeCluster{}, fstest.MapFS{}), "GET", "/", "localhost"); w.Code != 404 || !strings.Contains(w.Body.String(), "make build") {
+	if w := get(handler(t, fakeCluster{}, fstest.MapFS{}), "GET", "/", "localhost"); w.Code != 404 || !strings.Contains(w.Body.String(), "make build") {
 		t.Errorf("app not built: %d %s", w.Code, w.Body)
 	}
 }
