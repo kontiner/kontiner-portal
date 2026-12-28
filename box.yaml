@@ -1,0 +1,39 @@
+# The portal as a Kontiner Box, to try it on a cluster of your own. Setup and
+# the two values to fill in, DIGEST and MASTER, are in README.md.
+#
+# There is no Service or Ingress on purpose: the portal has no HTTPS yet, so
+# open it with kt port-forward. Keep everything else out of this Box, because
+# its instances can reach the portal and read the metrics shared with it.
+apiVersion: kontiner.io/v1alpha1
+kind: Box
+metadata:
+  name: portal
+spec:
+  members:
+    - { kind: Volume, name: portal-data }
+    - { kind: Workload, name: portal }
+---
+apiVersion: kontiner.io/v1alpha1
+kind: Workload
+metadata:
+  name: portal
+spec:
+  image: localhost/kontiner-portal@DIGEST # from kt image import, never pulled
+  args: [--in-box]
+  # The database is SQLite in the volume, so there is never more than one.
+  replicas: 1
+  scaling: { mode: manual }
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi, pids: 128 }
+  volumes:
+    - { name: portal-data, mountPath: /home/nonroot }
+  secrets:
+    - { ref: identity, mountPath: /run/secrets/identity }
+  env:
+    - { name: PORTAL_SERVER, value: "https://MASTER" }
+    - { name: PORTAL_CREDENTIALS, value: /run/secrets/identity }
+    # For usage history, after kt setup monitoring --share-prometheus portal:
+    # - { name: PORTAL_PROMETHEUS, value: "http://prometheus.monitoring:9090" }
+  readiness: { path: /, port: 8080 }
+  progressDeadline: 5m

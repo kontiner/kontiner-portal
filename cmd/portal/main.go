@@ -43,6 +43,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("portal", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	listen := fs.String("listen", "127.0.0.1:8080", "address to listen on; only a loopback address for now")
+	inBox := fs.Bool("in-box", false, "the portal runs in a Box of its own, which only kt port-forward reaches: listen on every address, on port 8080")
 	server := fs.String("server", os.Getenv("PORTAL_SERVER"), "URL of the Kontiner master, https://HOST:PORT (PORTAL_SERVER)")
 	creds := fs.String("credentials", os.Getenv("PORTAL_CREDENTIALS"), "directory with ca.crt, client.crt, and client.key of an operator (PORTAL_CREDENTIALS)")
 	data := fs.String("data", os.Getenv("PORTAL_DATA"), "directory for the portal's database and signing key (PORTAL_DATA)")
@@ -59,7 +60,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if *server == "" || *creds == "" {
 		return errors.New("--server and --credentials are required")
 	}
-	if err := loopback(*listen); err != nil {
+	if *inBox {
+		if err := everywhere(fs, listen); err != nil {
+			return err
+		}
+	} else if err := loopback(*listen); err != nil {
 		return err
 	}
 	var history *prometheus.Client
@@ -119,6 +124,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shut)
+}
+
+// everywhere makes the portal listen on every address of its instance, which
+// is where kt port-forward connects. Kontiner lets nothing else outside the
+// Box connect there, as long as no Service opens it.
+func everywhere(fs *flag.FlagSet, listen *string) error {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "listen" })
+	if set {
+		return errors.New("--in-box and --listen exclude each other")
+	}
+	*listen = ":8080"
+	return nil
 }
 
 func open(dir string) (*sql.DB, *auth.Service, error) {
