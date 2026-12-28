@@ -36,7 +36,7 @@ func (c *detailCluster) GetBox(_ context.Context, name string) (*sdk.Box, error)
 		return &sdk.Box{Name: "shop", Revision: 4, LastSucceededRevision: 3, LastOperationPhase: "Failed", Updated: at, Instances: web,
 			Workloads: []sdk.Workload{
 				{Box: "shop", Name: "web", Image: "registry.example/web:2", Replicas: 2, Requests: sdk.Resources{CPUMillis: 100, MemBytes: 64 << 20}, Instances: web, Env: []sdk.EnvVar{{Name: "DB_PASSWORD", Value: "dummy-Passw0rd"}}},
-				{Box: "shop", Name: "off", Image: "registry.example/off:1", Requests: sdk.Resources{CPUMillis: 50, MemBytes: 1 << 20}},
+				{Box: "shop", Name: "off", Plugin: "vault", Image: "registry.example/off:1", Requests: sdk.Resources{CPUMillis: 50, MemBytes: 1 << 20}},
 			}}, nil
 	case "billing": // no workloads
 		return &sdk.Box{Name: "billing", Revision: 1, Updated: at}, nil
@@ -137,8 +137,8 @@ func TestWorkloadForEveryRole(t *testing.T) {
 	p.want(p.signIn("new-admin"), "GET", "/api/boxes/shop/workloads/web", "", 403)
 
 	c := p.signIn("viewer")
-	if got := p.want(c, "GET", "/api/boxes/shop/workloads/off", "", 200); !strings.Contains(got, `"items":[]`) {
-		t.Errorf("no instances: %s", got)
+	if got := p.want(c, "GET", "/api/boxes/shop/workloads/off", "", 200); !strings.Contains(got, `"plugin":true,"items":[]`) {
+		t.Errorf("a plugin's agent without instances: %s", got)
 	}
 	p.want(c, "GET", "/api/boxes/shop/workloads/ghost", "", 404)
 	p.want(c, "GET", "/api/boxes/billing/workloads/web", "", 404) // another Box's

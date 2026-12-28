@@ -270,8 +270,8 @@ type WorkloadDetail struct {
 	Box string `json:"box"`
 	// Revision is the Box's; an instance of an older one is being replaced.
 	Revision int64 `json:"revision"`
-	// Plugin says that a plugin manages the Box, so nobody changes it here. A
-	// plugin's agent in another Box is not known before the master refuses.
+	// Plugin says that a plugin manages the Box, or the workload as its agent,
+	// so nobody changes it here.
 	Plugin bool `json:"plugin"`
 	// Items has every instance, also those being stopped.
 	Items []Instance `json:"items"`
@@ -299,7 +299,7 @@ func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User
 	if wl == nil {
 		return
 	}
-	out := WorkloadDetail{Workload: workload(*wl), Box: b.Name, Revision: b.Revision, Plugin: pluginBox(b.Name), Items: make([]Instance, 0, len(wl.Instances))}
+	out := WorkloadDetail{Workload: workload(*wl), Box: b.Name, Revision: b.Revision, Plugin: pluginBox(b.Name) || wl.Plugin != "", Items: make([]Instance, 0, len(wl.Instances))}
 	for _, in := range wl.Instances {
 		x := Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
 			Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason}

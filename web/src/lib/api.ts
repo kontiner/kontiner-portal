@@ -139,7 +139,7 @@ export interface WorkloadDetail extends Workload {
 	box: string;
 	/** The Box's revision. */
 	revision: number;
-	/** A plugin manages the Box, so nobody may change it here. */
+	/** A plugin manages the workload or its Box, so nobody may change it here. */
 	plugin: boolean;
 	/** Every instance, also those being stopped. */
 	items: Instance[];
@@ -278,12 +278,9 @@ export async function scaleWorkload(box: string, name: string, replicas: number,
 	return (await call<{ operation: string }>('POST', path, { replicas, revision })).operation;
 }
 
-/**
- * Returns a Box to an earlier revision. overlapped: someone else changed the
- * Box a moment before, and this came on top.
- */
+/** Returns a Box to an earlier revision, if it is still at `revision`. */
 export const rollBack = (box: string, to: number, revision: number) =>
-	call<{ operation: string; overlapped: boolean }>('POST', `/api/boxes/${encodeURIComponent(box)}/rollback`, { to, revision });
+	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/rollback`, { to, revision });
 
 export interface Operation {
 	phase: string;
