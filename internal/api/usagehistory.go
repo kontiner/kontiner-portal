@@ -46,8 +46,9 @@ func usageRange(q url.Values, now time.Time) (r prometheus.Range, problem string
 	return prometheus.Between(now.Truncate(prometheus.Resolution).Add(-span), now), ""
 }
 
-// UsageHistory is the answer of GET /api/boxes/{box}/usage, see usageRange. It
-// is of the Box's workloads, without CronJob runs, as in Box.CPU.
+// UsageHistory is the answer of GET /api/boxes/{box}/usage, of the Box's
+// workloads without CronJob runs, as in Box.CPU, and of
+// GET /api/boxes/{box}/workloads/{workload}/usage. See usageRange.
 type UsageHistory struct {
 	// On is false when the portal has no Prometheus. The rest is then empty.
 	On bool `json:"on"`
@@ -69,11 +70,21 @@ type UsageSeries struct {
 	Partial []int `json:"partial"`
 }
 
-func (s *server) usageHistory(w http.ResponseWriter, r *http.Request, u auth.User) {
-	b := s.box(w, r, u)
-	if b == nil {
-		return
+func (s *server) boxUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
+	if b := s.box(w, r, u); b != nil {
+		s.usageHistory(w, r, b.Name, "")
 	}
+}
+
+func (s *server) workloadUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
+	if b, wl := s.workload(w, r, u); wl != nil {
+		s.usageHistory(w, r, b.Name, wl.Name)
+	}
+}
+
+// usageHistory answers with the usage of a Box, or of one workload of it, that
+// the user may see.
+func (s *server) usageHistory(w http.ResponseWriter, r *http.Request, box, workload string) {
 	at, problem := usageRange(r.URL.Query(), time.Now())
 	if problem != "" {
 		writeError(w, http.StatusBadRequest, "invalid", problem)
@@ -83,7 +94,7 @@ func (s *server) usageHistory(w http.ResponseWriter, r *http.Request, u auth.Use
 		writeJSON(w, http.StatusOK, UsageHistory{CPU: usageSeries(prometheus.Series{}), Memory: usageSeries(prometheus.Series{})})
 		return
 	}
-	cpu, memory, err := s.History.Box(r.Context(), b.Name, at)
+	cpu, memory, err := s.History.Usage(r.Context(), box, workload, at)
 	if err != nil {
 		if r.Context().Err() == nil {
 			log.Printf("portal: %s %s: %v", r.Method, r.URL.Path, err)

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/savana-id/kontiner-portal/internal/auth"
 	"github.com/savana-id/kontiner-portal/internal/prometheus"
+	"github.com/savana-id/kontiner/sdk"
 )
 
 // fakeProm answers every query with body and keeps the queries.
@@ -242,5 +244,94 @@ func TestUsageRangeOverHTTP(t *testing.T) {
 	}
 	if n := len(prom.asked()); n != asked {
 		t.Errorf("Prometheus was asked %d times more", n-asked)
+	}
+}
+
+// twoWebs has a workload web in both shop and billing.
+type twoWebs struct{ detailCluster }
+
+func (c *twoWebs) GetBox(ctx context.Context, name string) (*sdk.Box, error) {
+	b, err := c.detailCluster.GetBox(ctx, name)
+	if name == "billing" {
+		b.Workloads = []sdk.Workload{{Box: name, Name: "web"}, {Box: name, Name: "ledger"}}
+	}
+	return b, err
+}
+
+func TestUsageOfAWorkload(t *testing.T) {
+	t.Parallel()
+	prom := &fakeProm{status: 200, body: somePoints}
+	srv := httptest.NewServer(prom)
+	defer srv.Close()
+	p := withHistory(t, &twoWebs{}, srv.URL)
+	const web = "/api/boxes/shop/workloads/web/usage"
+
+	// Two workloads of the same name are told apart by their Box.
+	for path, of := range map[string]string{web + "?range=7d&workload=off&box=billing": `box="shop",workload="web"`, "/api/boxes/billing/workloads/web/usage": `box="billing",workload="web"`} {
+		before := len(prom.asked())
+		if h := usageOf(t, p.want(p.signIn("viewer"), "GET", path, "", 200)); !h.On || known(h.CPU) != 1 {
+			t.Errorf("%s: %+v", path, h)
+		}
+		asked := prom.asked()[before:]
+		if len(asked) != 1 {
+			t.Fatalf("%s: %d queries", path, len(asked))
+		}
+		if box := of[:strings.Index(of, ",")]; !strings.Contains(asked[0], of) || strings.Count(asked[0], "box=") != strings.Count(asked[0], box) || strings.Contains(asked[0], `"off"`) {
+			t.Errorf("%s asked %s", path, asked[0])
+		}
+	}
+
+	// Refused before Prometheus is asked.
+	before := len(prom.asked())
+	limited := p.signIn("shop-viewer")
+	p.want(p.browser(), "GET", web, "", 401)
+	p.want(p.signIn("no-boxes"), "GET", web, "", 404)
+	for _, bad := range []string{"", "?range=7d", "?range=1y"} {
+		// billing has a web too, which this user may not learn.
+		other, none := p.want(limited, "GET", "/api/boxes/billing/workloads/web/usage"+bad, "", 404), p.want(limited, "GET", "/api/boxes/ghost/workloads/web/usage"+bad, "", 404)
+		if other != none {
+			t.Errorf("another Box answers %s, one that does not exist %s", other, none)
+		}
+	}
+	for _, name := range []string{"ledger", "ghost", "clean", "%22%7D", "%2A"} { // of another Box, unknown, a CronJob
+		if body := p.want(limited, "GET", "/api/boxes/shop/workloads/"+name+"/usage", "", 404); !strings.Contains(body, "no such workload") {
+			t.Errorf("%s: %s", name, body)
+		}
+	}
+	for _, bad := range []string{"range=1y", "from=2026-12-01T00:00:00Z&to=2026-12-16T00:00:01Z", "from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z"} {
+		p.want(limited, "GET", web+"?"+bad, "", 400)
+	}
+	if n := len(prom.asked()); n != before {
+		t.Errorf("Prometheus was asked %d times", n-before)
+	}
+
+	// No data, and access taken away in the middle of a session.
+	prom.set(200, noPoints)
+	if h := usageOf(t, p.want(limited, "GET", web, "", 200)); !h.On || len(h.CPU.Values) != 121 || known(h.CPU)+known(h.Memory) != 0 {
+		t.Errorf("no data: %+v", h)
+	}
+	prom.set(200, somePoints)
+	before = len(prom.asked())
+	if err := p.cfg.Auth.ChangeUser(t.Context(), "shop-viewer", auth.Access{Role: auth.Viewer, Boxes: []string{"billing"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if res, body := p.do(limited, "GET", web, ""); res.StatusCode == 200 || strings.Contains(body, "0.5") {
+		t.Errorf("after the change: %d %s", res.StatusCode, body)
+	}
+	if n := len(prom.asked()); n != before {
+		t.Error("Prometheus was asked after the change")
+	}
+
+	// Without Prometheus, current usage still loads.
+	c := p.signIn("viewer")
+	srv.Close()
+	if body := p.want(c, "GET", web, "", 502); !strings.Contains(body, `"history_unavailable"`) || strings.Contains(body, srv.URL) {
+		t.Errorf("down: %s", body)
+	}
+	if body := p.want(c, "GET", "/api/boxes/shop/workloads/web", "", 200); !strings.Contains(body, `"cpu":{"used":`) {
+		t.Errorf("current usage: %s", body)
+	}
+	if h := usageOf(t, newOff(t, p).want(c, "GET", web, "", 200)); h.On {
+		t.Error("on without Prometheus")
 	}
 }

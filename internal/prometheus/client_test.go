@@ -34,7 +34,7 @@ func show(s Series) string {
 	return strings.Join(out, " ") + fmt.Sprint(s.Partial)
 }
 
-func TestBox(t *testing.T) {
+func TestUsage(t *testing.T) {
 	t.Parallel()
 	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.URL.Path != "/prom/api/v1/query_range" || r.FormValue("start") != "1200" || r.FormValue("end") != "1260" || r.FormValue("step") != "30" {
@@ -46,7 +46,7 @@ func TestBox(t *testing.T) {
 			{"metric":{"what":"memory"},"values":[[1170,"7"],[1200,"NaN"],[1230.0,"1.5e9"],[1260,"+Inf"],[1290,"7"]]},
 			{"metric":{"what":"other"},"values":[[1200,"9"]]}]}}`)
 	})
-	cpu, memory, err := c.Box(t.Context(), "shop", hour)
+	cpu, memory, err := c.Usage(t.Context(), "shop", "", hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestBadAnswers(t *testing.T) {
 			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
 		},
 	} {
-		if _, _, err := serve(t, h).Box(t.Context(), "shop", hour); err == nil {
+		if _, _, err := serve(t, h).Usage(t.Context(), "shop", "", hour); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
@@ -84,17 +84,36 @@ func TestBadAnswers(t *testing.T) {
 
 func TestQueryKeepsToTheBox(t *testing.T) {
 	t.Parallel()
-	if q := boxQuery(`a"} or up{x="`, hour); strings.Count(q, `up{x=`) != strings.Count(q, `box="a\"} or up{x=\""`) {
+	if q := usageQuery(`a"} or up{x="`, "", hour); strings.Count(q, `up{x=`) != strings.Count(q, `box="a\"} or up{x=\""`) {
 		t.Errorf("the Box is not quoted: %s", q)
 	}
 	// Every selector is of the master's own metrics, and all but the
 	// heartbeats are of the Box.
-	q := boxQuery("shop", hour)
+	q := usageQuery("shop", "", hour)
 	for _, part := range strings.Split(q, "kontiner_")[1:] {
 		metric, rest, _ := strings.Cut(part, "{")
 		if !strings.HasPrefix(rest, `job="kontiner"`) || (!strings.HasPrefix(rest, `job="kontiner",box="shop"`) && !strings.HasPrefix(metric, "worker_")) {
 			t.Errorf("%s is not limited: %s", metric, rest)
 		}
+	}
+}
+
+func TestQueryKeepsToTheWorkload(t *testing.T) {
+	t.Parallel()
+	const bad = `a"} or up{x="`
+	if q := usageQuery("shop", bad, hour); strings.Count(q, `up{x=`) != strings.Count(q, `workload="a\"} or up{x=\""`) {
+		t.Errorf("the workload is not quoted: %s", q)
+	}
+	q := usageQuery("shop", "web", hour)
+	for _, part := range strings.Split(q, "kontiner_")[1:] {
+		metric, rest, _ := strings.Cut(part, "{")
+		if !strings.HasPrefix(rest, `job="kontiner",box="shop",workload="web"`) && !strings.HasPrefix(metric, "worker_") {
+			t.Errorf("%s is not limited: %s", metric, rest)
+		}
+	}
+	// 0 needs the workload itself: the Box can be older.
+	if strings.Contains(q, "box_revision") {
+		t.Error(q)
 	}
 }
 
@@ -135,11 +154,11 @@ func TestBetween(t *testing.T) {
 
 func TestLongRangesAreAveraged(t *testing.T) {
 	t.Parallel()
-	if q := boxQuery("shop", hour); strings.Contains(q, "over_time") {
+	if q := usageQuery("shop", "", hour); strings.Contains(q, "over_time") {
 		t.Errorf("one hour: %s", q)
 	}
 	for step, window := range map[time.Duration]string{2 * time.Minute: "[120s:30s]", time.Hour: "[3600s:60s]", 2 * time.Hour: "[7200s:120s]"} {
-		q := boxQuery("shop", Range{Step: step})
+		q := usageQuery("shop", "", Range{Step: step})
 		if strings.Count(q, "avg_over_time(") != 2 || strings.Count(q, "max_over_time(") != 2 || strings.Count(q, window) != 4 {
 			t.Errorf("%s: %s", step, q)
 		}

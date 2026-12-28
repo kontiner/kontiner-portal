@@ -90,10 +90,11 @@ type Series struct {
 	Partial []int
 }
 
-// Box returns the CPU use in cores and the memory use in bytes of a Box's
-// workloads, without its CronJob runs.
-func (p *Client) Box(ctx context.Context, box string, r Range) (cpu, memory Series, err error) {
-	form := url.Values{"query": {boxQuery(box, r)}, "start": {unix(r.Start)}, "end": {unix(r.End)},
+// Usage returns the CPU use in cores and the memory use in bytes of one
+// workload of a Box, or of all of them when workload is empty. CronJob runs are
+// left out.
+func (p *Client) Usage(ctx context.Context, box, workload string, r Range) (cpu, memory Series, err error) {
+	form := url.Values{"query": {usageQuery(box, workload, r)}, "start": {unix(r.Start)}, "end": {unix(r.End)},
 		"step": {strconv.FormatFloat(r.Step.Seconds(), 'f', -1, 64)}, "timeout": {timeout.String()}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.query, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -162,10 +163,10 @@ func (s *sample) UnmarshalJSON(b []byte) error {
 	return err
 }
 
-// boxQuery asks for four series at once, told apart by the label what: the
+// usageQuery asks for four series at once, told apart by the label what: the
 // use of the CPU and of the memory, and how many running instances are
 // missing from each.
-func boxQuery(box string, r Range) string {
+func usageQuery(box, workload string, r Range) string {
 	over := func(function, query string) string {
 		if !r.Averaged() {
 			return query
@@ -178,18 +179,24 @@ func boxQuery(box string, r Range) string {
 	// scrapes too can give its own metrics any name and Box.
 	job := `job="kontiner"`
 	of := job + `,box=` + strconv.Quote(box)
+	existed := `kontiner_box_revision{` + of + `,state="desired"}`
+	if workload != "" {
+		of += `,workload=` + strconv.Quote(workload)
+		existed = `kontiner_workload_replicas{` + of + `,state="desired"}`
+	}
 	// The workloads that the Box had at the time, without its CronJobs.
-	workload := ` and on (workload) kontiner_workload_replicas{` + of + `,state="desired"}`
+	had := ` and on (workload) kontiner_workload_replicas{` + of + `,state="desired"}`
 	// The master repeats the last use of an instance whose worker is
 	// silent. After a minute it does not count as known.
 	heartbeat := `kontiner_worker_last_heartbeat_timestamp_seconds{` + job + `}`
 	reporting := `(kontiner_instance_info{` + of + `} and on (worker) (timestamp(` + heartbeat + `) - ` + heartbeat + ` <= 60))`
-	running := `(kontiner_instance_info{` + of + `,phase=~"Running|Ready"}` + workload + `)`
+	running := `(kontiner_instance_info{` + of + `,phase=~"Running|Ready"}` + had + `)`
 	var parts []string
 	for _, m := range []struct{ what, metric string }{{"cpu", "kontiner_instance_cpu_cores"}, {"memory", "kontiner_instance_memory_bytes"}} {
-		known := `max by (instance_id) (` + m.metric + `{` + of + `}` + workload + ` and on (instance_id) ` + reporting + `)`
-		// Nothing runs: 0, if the master was there to say so.
-		none := `(0 * max(kontiner_box_revision{` + of + `,state="desired"}) unless count(` + running + `))`
+		known := `max by (instance_id) (` + m.metric + `{` + of + `}` + had + ` and on (instance_id) ` + reporting + `)`
+		// Nothing runs: 0, if the master was there to say so and
+		// the Box or the workload existed.
+		none := `(0 * max(` + existed + `) unless count(` + running + `))`
 		parts = append(parts,
 			label(over("avg_over_time", `sum(`+known+`) or `+none), m.what),
 			label(over("max_over_time", `count(`+running+` unless on (instance_id) `+known+`)`), m.what+" missing"))

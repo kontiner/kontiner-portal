@@ -17,7 +17,7 @@ bin/portal --server https://MASTER:PORT --credentials DIR --data DATA
 
 Then open http://127.0.0.1:8080 and sign in as `admin`. The first password is in `DATA/first-admin-password`; the portal asks for a new one and deletes the file. `PORTAL_SERVER`, `PORTAL_CREDENTIALS`, and `PORTAL_DATA` can replace the flags.
 
-The charts of past usage need the Prometheus of `kt setup monitoring`: add `--prometheus URL` (or `PORTAL_PROMETHEUS`). `kt setup monitoring` does not open Prometheus to other Boxes or to the network yet, so for now you must make it reachable yourself. Without it, or while it is down, everything else works, also current usage.
+The charts of past usage need the Prometheus of `kt setup monitoring`: add `--prometheus URL` (or `PORTAL_PROMETHEUS`). `kt setup monitoring` does not open Prometheus to other Boxes or to the network by default, so you must make it reachable. Without it, or while it is down, everything else works, also current usage.
 
 The session cookies are marked `Secure`. Chrome accepts them from `http://127.0.0.1`; other browsers were not tried.
 
