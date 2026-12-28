@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { Button, Label } from 'bits-ui';
+	import { Button } from 'bits-ui';
 	import { ApiError, getEnvironment, revealVariable, setEnvironment, type Environment, type Operation } from '#lib/api.ts';
-	import { goneFrom, keepExisting, nothing, problemOf, request, toYAML, type Edits } from '#lib/environment.ts';
+	import { goneFrom, keepExisting, nothing, problemOf, request, toYAML, variables, type Edits } from '#lib/environment.ts';
 	import { follow } from '#lib/operation.ts';
 	import type { Polled } from '#lib/polled.svelte.ts';
+	import KeyEdits from '#lib/KeyEdits.svelte';
 	import RollbackForm from '#lib/RollbackForm.svelte';
-	import { button, field } from '#lib/styles.ts';
+	import { button } from '#lib/styles.ts';
 
 	interface Props {
 		box: string;
@@ -29,7 +30,6 @@
 
 	const result = $derived(made?.operation.data);
 	const failed = $derived(result?.done && result.phase !== 'Succeeded');
-	const link = 'text-xs hover:underline disabled:opacity-50';
 
 	$effect(() => made?.operation.start());
 	$effect(() => {
@@ -81,12 +81,6 @@
 		}
 	}
 </script>
-
-{#snippet value(id: string, label: string, get: () => string, set: (v: string) => void)}
-	<Label.Root for={id} class="sr-only">{label}</Label.Root>
-	<textarea {id} rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Empty" class="{field} mt-1 [field-sizing:content] max-h-48 font-mono" bind:value={get, set}
-	></textarea>
-{/snippet}
 
 {#if undoing && made}
 	<p class="mb-4 text-sm">Return the Box to revision {made.before}, from before this change?</p>
@@ -144,36 +138,7 @@
 		<p class="text-stone-500 dark:text-stone-400">
 			Do not put passwords here: every revision of the Box keeps these values. Use <code>kt secret set</code> for them.
 		</p>
-		<ul class="flex max-h-[50vh] flex-col gap-3 overflow-y-auto p-0.5">
-			{#each seen.names as variable (variable)}
-				<li>
-					<div class="flex flex-wrap items-baseline gap-x-3">
-						<code class={['mr-auto wrap-anywhere', edits.removed.includes(variable) && 'line-through opacity-60']}>{variable}</code>
-						{#if edits.removed.includes(variable) || variable in edits.changed}
-							<Button.Root type="button" class={link} aria-label="Undo {variable}" onclick={() => { edits.removed = edits.removed.filter((n) => n !== variable); delete edits.changed[variable]; }}>Undo</Button.Root>
-						{:else}
-							<Button.Root type="button" class={link} aria-label="Edit {variable}" onclick={() => show(variable)}>Show and edit</Button.Root>
-							<Button.Root type="button" class={link} aria-label="Replace {variable}" onclick={() => (edits.changed[variable] = '')}>Replace</Button.Root>
-							<Button.Root type="button" class={link} aria-label="Remove {variable}" onclick={() => edits.removed.push(variable)}>Remove</Button.Root>
-						{/if}
-					</div>
-					{#if variable in edits.changed}
-						{@render value(`env-${variable}`, `Value of ${variable}`, () => edits.changed[variable], (v) => (edits.changed[variable] = v))}
-					{/if}
-				</li>
-			{/each}
-			{#each edits.added as a, i (a)}
-				<li>
-					<div class="flex items-center gap-3">
-						<Label.Root for="env-new-{i}" class="sr-only">Name of new variable {i + 1}</Label.Root>
-						<input id="env-new-{i}" required maxlength="256" placeholder="NEW_NAME" autocomplete="off" autocapitalize="off" spellcheck="false" bind:value={a.name} class="{field} font-mono" />
-						<Button.Root type="button" class={link} aria-label="Remove new variable {i + 1}" onclick={() => edits.added.splice(i, 1)}>Remove</Button.Root>
-					</div>
-					{@render value(`env-new-value-${i}`, `Value of new variable ${i + 1}`, () => a.value, (v) => (a.value = v))}
-				</li>
-			{/each}
-		</ul>
-		<div><Button.Root type="button" class={button} onclick={() => edits.added.push({ name: '', value: '' })}>Add variable</Button.Root></div>
+		<KeyEdits bind:edits names={seen.names} what={variables.what} example="NEW_NAME" {show} />
 		{#if problem}<p role="alert" class="wrap-anywhere text-red-700 dark:text-red-400">{problem}</p>{/if}
 		<div class="flex justify-end gap-3">
 			<Button.Root type="button" onclick={onclose} class={button}>Cancel</Button.Root>

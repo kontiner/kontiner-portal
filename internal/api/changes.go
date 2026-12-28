@@ -35,8 +35,27 @@ type ScaleRequest struct {
 
 // Started is the answer to a change that the master has accepted.
 type Started struct {
-	Operation string `json:"operation"` // rolls it out
+	Operation string `json:"operation"`       // rolls it out; "" when there is none
+	Later     bool   `json:"later,omitempty"` // it rolls out after a change in progress
 }
+
+// settled is not a failure: the master did what it was asked, and gave no
+// operation to follow.
+type settled struct {
+	result, why string // for the log
+	later       bool
+}
+
+func (e *settled) Error() string { return e.result }
+
+// refusal is why the master or the portal does not make a change.
+type refusal struct {
+	status        int
+	code, message string
+	why           string // for the log
+}
+
+func (e *refusal) Error() string { return e.why }
 
 func (s *server) scale(w http.ResponseWriter, r *http.Request, u auth.User) {
 	b, wl := s.workload(w, r, u)
@@ -150,6 +169,8 @@ func (s *server) deleteInstance(w http.ResponseWriter, r *http.Request, u auth.U
 			return nil, errNoInstance
 		case errors.Is(err, sdk.ErrConflict):
 			return nil, errStopping
+		case err == nil && res.OperationID == "":
+			return nil, &settled{"accepted", "a change in progress replaces it", false}
 		}
 		return res, err
 	})
@@ -213,10 +234,14 @@ func (s *server) change(w http.ResponseWriter, r *http.Request, u auth.User, b *
 	var down *sdk.TransportError
 	var api *sdk.APIError
 	var refused *refusedManifest
+	var done *settled
+	var no *refusal
 	switch {
-	case err == nil && res.OperationID == "": // only for a deleted instance
-		record("accepted: " + change + ": a change in progress replaces it")
-		writeJSON(w, http.StatusAccepted, Started{})
+	case errors.As(err, &done):
+		record(done.result + ": " + change + ": " + done.why)
+		writeJSON(w, http.StatusAccepted, Started{Later: done.later})
+	case errors.As(err, &no):
+		refuse(no.status, no.code, no.message, no.why)
 	case errors.As(err, &refused):
 		refuse(http.StatusBadRequest, "invalid", refused.message, "not valid")
 	case errors.Is(err, errPlugin):
@@ -227,7 +252,7 @@ func (s *server) change(w http.ResponseWriter, r *http.Request, u auth.User, b *
 		refuse(http.StatusConflict, "stopping", "This instance is already stopping.", "already stopping")
 	case err == nil:
 		s.Log.Start(r.Context(), audit.Entry{At: time.Now(), User: u.Name, Action: action, Target: target, Source: address(r)}, res.OperationID, change)
-		writeJSON(w, http.StatusAccepted, Started{res.OperationID})
+		writeJSON(w, http.StatusAccepted, Started{Operation: res.OperationID})
 	case errors.Is(err, errNoRevision):
 		refuse(http.StatusNotFound, "no_revision", "Kontiner no longer has this revision.", "no such revision")
 	case errors.Is(err, sdk.ErrIncompatible):

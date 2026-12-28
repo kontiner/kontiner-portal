@@ -2,8 +2,8 @@
 	import { Button } from 'bits-ui';
 	import Dialog from '#lib/Dialog.svelte';
 	import EnvironmentForm from '#lib/EnvironmentForm.svelte';
+	import HiddenValues from '#lib/HiddenValues.svelte';
 	import Problem from '#lib/Problem.svelte';
-	import Table from '#lib/Table.svelte';
 	import { getEnvironment, revealVariable } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { button } from '#lib/styles.ts';
@@ -25,60 +25,31 @@
 	});
 	$effect(() => environment.start());
 
-	/** The values that the user asked for, of one revision of the Box. */
-	let shown = $state<{ revision?: number; values: Record<string, string> }>({ values: {} });
-	const values = $derived(shown.revision === environment.data?.revision ? shown.values : {});
-	let problem = $state('');
 	let editing = $state(false);
 	let opened = $state(0);
 	$effect(() => {
 		void [box, name]; // another workload starts afresh
-		shown = { values: {} };
-		problem = '';
 		editing = false;
 	});
 
-	async function show(variable: string) {
-		problem = '';
-		const [of, revision] = [environment, environment.data?.revision];
-		try {
-			const { value } = await revealVariable(box, name, variable);
-			if (of === environment) shown = { revision, values: { ...values, [variable]: value } };
-		} catch (err) {
-			problem = err instanceof Error ? err.message : 'Something went wrong.';
-		}
-	}
-
-	function hide(variable: string) {
-		const { [variable]: _, ...rest } = values;
-		shown = { revision: shown.revision, values: rest };
+	async function reveal(variable: string) {
+		const at = environment.data!.revision;
+		return { value: (await revealVariable(box, name, variable)).value, at };
 	}
 </script>
 
 {#if environment.data}
-	<Table
+	<HiddenValues
 		title="Environment"
 		empty="This workload sets no variables of its own."
-		columns={['Name', 'Value']}
-		items={environment.data.names.map((n) => ({ name: n }))}
-	>
-		{#snippet row(v)}
-			<th scope="row" class="wrap-anywhere"><code>{v.name}</code></th>
-			<td>
-				{#if v.name in values}
-					{#if values[v.name] === ''}<span class="text-stone-500 dark:text-stone-400">Empty</span>{:else}<code class="wrap-anywhere whitespace-pre-wrap">{values[v.name]}</code>{/if}
-					<Button.Root class="ml-2 text-xs hover:underline" aria-label="Hide {v.name}" onclick={() => hide(v.name)}>Hide</Button.Root>
-				{:else}
-					<span class="text-stone-500 dark:text-stone-400">Hidden</span>
-					{#if reveals}<Button.Root class="ml-2 text-xs hover:underline" aria-label="Show {v.name}" onclick={() => show(v.name)}>Show</Button.Root>{/if}
-				{/if}
-			</td>
-		{/snippet}
-	</Table>
+		names={environment.data.names}
+		of="{box}/{name}"
+		at={environment.data.revision}
+		reveal={reveals ? reveal : undefined}
+	/>
 	<p class="mt-2 text-xs text-stone-500 dark:text-stone-400">
 		Without the variables from Configs and Secrets.{#if reveals}{' '}The activity log records who shows a value, not the value.{/if}
 	</p>
-	{#if problem}<p role="alert" class="mt-2 text-sm text-red-700 dark:text-red-400">{problem}</p>{/if}
 	{#if changeable}
 		<Button.Root onclick={() => { opened++; editing = true; }} class={[button, 'mt-3']}>Change environment</Button.Root>
 		<Dialog bind:open={editing} title="Change the environment of {name}">

@@ -2,12 +2,14 @@
 	import { page } from '$app/state';
 	import { Button } from 'bits-ui';
 	import BoxTabs from '#lib/BoxTabs.svelte';
+	import ConfigForm from '#lib/ConfigForm.svelte';
+	import Dialog from '#lib/Dialog.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import UsageHistory from '#lib/UsageHistory.svelte';
 	import Table from '#lib/Table.svelte';
 	import UsageCell from '#lib/UsageCell.svelte';
-	import { getBox, getSecrets } from '#lib/api.ts';
+	import { getBox, getConfigs, getSecrets } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { mayChange, session } from '#lib/session.svelte.ts';
 	import { boxStatus, lastRunStatus, volumeStatus, workloadStatus } from '#lib/status.ts';
@@ -28,6 +30,20 @@
 		return new Polled((signal) => getSecrets(of, signal), 30_000);
 	});
 	$effect(() => secrets.start());
+
+	const configs = $derived.by(() => {
+		const of = name;
+		return new Polled((signal) => getConfigs(of, signal), 30_000);
+	});
+	$effect(() => configs.start());
+	/** The master is too old to change a Config safely; without any Config the server finds out. */
+	const readOnly = $derived(configs.data?.some((c) => c.version === '') ?? true);
+	let adding = $state(false);
+	let opened = $state(0);
+	$effect(() => {
+		void name;
+		adding = false;
+	});
 
 	const b = $derived(box.data);
 </script>
@@ -155,6 +171,35 @@
 			<td class="break-all">{v.usedBy}</td>
 		{/snippet}
 	</Table>
+
+	{#if configs.data}
+		<Table
+			title="Configs"
+			empty="This Box has no Configs."
+			columns={['Name', 'Keys', 'Used by', 'Updated']}
+			items={configs.data}
+		>
+			{#snippet row(c)}
+				<th scope="row" class="break-all">
+					<a href="/boxes/{name}/configs/{c.name}" class="hover:underline">{c.name}</a>{#if c.synced}<small>Synced from Vault</small>{/if}
+				</th>
+				<td class="break-all">{#each c.keys as key (key)}<code class="mr-3 inline-block">{key}</code>{/each}</td>
+				<td class="break-all">{c.workloads.join(', ') || 'No workload'}</td>
+				<td>{formatDateTime(c.updatedAt)}, {formatAgo(c.updatedAt, box.now)}</td>
+			{/snippet}
+		</Table>
+		{#if mayChange(session.user, name) && !readOnly}
+			<Button.Root onclick={() => { opened++; adding = true; }} class={[button, 'mt-3']}>New Config</Button.Root>
+			<Dialog bind:open={adding} title="New Config in {name}">
+				{#key opened}
+					<ConfigForm box={name} onchange={() => configs.load()} onclose={() => (adding = false)} />
+				{/key}
+			</Dialog>
+		{/if}
+	{:else if configs.problem}
+		<h2 class="mt-6 mb-2 font-semibold">Configs</h2>
+		<Problem problem={configs.problem} />
+	{/if}
 
 	{#if secrets.data}
 		<Table

@@ -136,6 +136,19 @@ export interface Secret {
 	updatedAt?: string;
 }
 
+/** The names of a Config's keys; the values are asked for one by one. */
+export interface Config {
+	name: string;
+	keys: string[];
+	/** A plugin keeps it in sync with Vault, so nobody changes it here. */
+	synced: boolean;
+	/** What a change is for; '' when the master is too old to change it safely. */
+	version: string;
+	updatedAt: string;
+	/** Those that use it, and restart when it changes. */
+	workloads: string[];
+}
+
 export interface LogLine {
 	/** Missing for a line in an unknown form. */
 	time?: string;
@@ -377,6 +390,29 @@ export const revealVariable = (box: string, workload: string, name: string) =>
 /** Changes only these variables, if the Box is still at `revision`. */
 export const setEnvironment = (box: string, workload: string, edits: { set: Record<string, string>; remove: string[] }, revision: number) =>
 	call<{ operation: string }>('POST', environmentOf(box, workload), { ...edits, revision });
+
+const configOf = (box: string, name: string) => `/api/boxes/${encodeURIComponent(box)}/configs/${encodeURIComponent(name)}`;
+
+export const getConfigs = (box: string, signal?: AbortSignal) =>
+	call<Config[]>('GET', `/api/boxes/${encodeURIComponent(box)}/configs`, undefined, signal);
+
+/** The activity log records who asks. */
+export const revealKey = (box: string, config: string, name: string) =>
+	call<{ value: string; version: string }>('POST', `${configOf(box, config)}/reveal`, { name });
+
+/** What became of a Config that was saved or deleted. */
+export interface ConfigSaved {
+	/** Rolls it out; '' when there is nothing to roll out now. */
+	operation: string;
+	/** It rolls out after a change that is in progress. */
+	later?: boolean;
+}
+
+/** Changes only these keys, if the Config is still at `version`; with '' it makes a new one. */
+export const setConfig = (box: string, name: string, edits: { set: Record<string, string>; remove: string[] }, version: string) =>
+	call<ConfigSaved>('POST', configOf(box, name), { ...edits, version });
+
+export const deleteConfig = (box: string, name: string, version: string) => call<ConfigSaved>('DELETE', configOf(box, name), { version });
 
 /** Deletes one instance; Kontiner puts a new one in its place. The operation is '' when a change in progress does it. */
 export const deleteInstance = (box: string, workload: string, id: string) =>
