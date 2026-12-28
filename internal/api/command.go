@@ -100,12 +100,7 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request, u auth.User)
 	record := func(result string) {
 		s.Log.Add(r.Context(), audit.Entry{At: time.Now(), User: u.Name, Action: "run command", Target: b.Name + "/" + in.ID, Result: result, Source: address(r)})
 	}
-	no, err := s.mayRun(r, u, b, in, req.Password)
-	if err != nil {
-		sessionError(w, r, err)
-		return
-	}
-	if no != nil {
+	if no := s.mayRun(r, u, b, in, req.Password); no != nil {
 		record("refused: " + program + ": " + no.why)
 		writeError(w, no.status, no.code, no.message)
 		return
@@ -121,6 +116,7 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request, u auth.User)
 	// Also when the browser goes away: the command goes on, and the log says
 	// how it ended.
 	var res *sdk.ExecResult
+	var err error
 	w = keepAlive(w, func() {
 		res, err = s.Cluster.Exec(context.WithoutCancel(r.Context()), in.ID, req.Command, sdk.ExecOptions{Timeout: limit})
 	})
@@ -140,16 +136,11 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request, u auth.User)
 
 // mayRun says why u may not run anything in the instance, or nil. The route
 // has checked the role.
-func (s *server) mayRun(r *http.Request, u auth.User, b *sdk.Box, in *sdk.Instance, password string) (*refusal, error) {
+func (s *server) mayRun(r *http.Request, u auth.User, b *sdk.Box, in *sdk.Instance, password string) *refusal {
 	if ofPlugin(b, in) {
-		return &refusal{http.StatusForbidden, "plugin_managed", "A plugin manages this instance, so no command can run in it from here.", "managed by a plugin"}, nil
+		return &refusal{http.StatusForbidden, "plugin_managed", "A plugin manages this instance, so no command can run in it from here.", "managed by a plugin"}
 	}
-	err := s.Auth.CheckPassword(r.Context(), u, password, address(r))
-	if errors.Is(err, auth.ErrSignIn) {
-		// 403, as in changePassword.
-		return &refusal{http.StatusForbidden, "wrong_password", "The password is wrong.", "wrong password"}, nil
-	}
-	return nil, err
+	return s.wrongPassword(r, u, password)
 }
 
 // notRun explains an error of the master about a command, and says for the

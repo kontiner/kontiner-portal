@@ -48,6 +48,7 @@ type Cluster interface {
 	DeleteInstance(ctx context.Context, id string, o sdk.ActionOptions) (*sdk.Result, error)
 	Exec(ctx context.Context, instance string, command []string, o sdk.ExecOptions) (*sdk.ExecResult, error)
 	StartSession(ctx context.Context, instance string, command []string, o sdk.SessionOptions) (*sdk.Session, error)
+	DeleteBox(ctx context.Context, box string, o sdk.ActionOptions) (*sdk.Result, error)
 	Rollback(ctx context.Context, box string, toRevision int64, o sdk.ActionOptions) (*sdk.Result, error)
 	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
 }
@@ -110,6 +111,7 @@ func (s *server) routes() []route {
 		{"POST /api/boxes/{box}/workloads/{workload}/restart", operators, s.restart},
 		{"DELETE /api/boxes/{box}/workloads/{workload}/instances/{instance}", operators, s.deleteInstance},
 		{"POST /api/boxes/{box}/rollback", operators, s.rollback},
+		{"POST /api/boxes/{box}/delete", admins, s.deleteBox},
 		{"GET /api/boxes/{box}/operations/{operation}", operators, s.operation},
 		{"GET /api/boxes/{box}/secrets", viewers, s.listSecrets},
 		{"GET /api/boxes/{box}/configs", viewers, s.listConfigs},

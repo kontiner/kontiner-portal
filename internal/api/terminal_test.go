@@ -273,7 +273,7 @@ func TestTerminalRefused(t *testing.T) {
 		t.Errorf("the master got %q", cluster.calls)
 	}
 	wrong := `admin shop/shop-web-aa refused: "sh": wrong password`
-	wantLog(t, terminalLog(t, p, cluster, 5), `admin shop/shop-agent-dd refused: "sh": managed by a plugin`, `admin plugin-vault/plugin-vault-web-aa refused: "sh": managed by a plugin`, wrong, wrong, wrong)
+	wantLog(t, terminalLog(t, p, cluster, 6), `admin shop/shop-agent-dd refused: "sh": managed by a plugin`, `admin plugin-vault/plugin-vault-web-aa refused: "sh": managed by a plugin`, wrong, wrong, wrong, `admin shop/shop-web-aa refused: "sh": too many wrong passwords`)
 }
 
 func TestTerminalNotStarted(t *testing.T) {

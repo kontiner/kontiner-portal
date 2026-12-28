@@ -131,16 +131,7 @@ func (s *server) terminal(w http.ResponseWriter, r *http.Request, u auth.User) {
 	record := func(result string) {
 		s.Log.Add(r.Context(), audit.Entry{At: time.Now(), User: u.Name, Action: "terminal", Target: b.Name + "/" + in.ID, Result: result, Source: address(r)})
 	}
-	no, err := s.mayRun(r, u, b, in, req.Password)
-	if early := (auth.ErrTooEarly{}); errors.As(err, &early) {
-		say(TerminalState{Code: "too_many_attempts", Message: tooEarly(early)})
-		return
-	} else if err != nil {
-		log.Printf("portal: %s %s: %v", r.Method, r.URL.Path, err)
-		say(TerminalState{Code: "internal", Message: "Something went wrong. The portal's log has the details."})
-		return
-	}
-	if no != nil {
+	if no := s.mayRun(r, u, b, in, req.Password); no != nil {
 		record("refused: " + program + ": " + no.why)
 		say(TerminalState{Code: no.code, Message: no.message})
 		return

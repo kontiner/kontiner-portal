@@ -453,6 +453,10 @@ export const deleteInstance = (box: string, workload: string, id: string) =>
 export const rollBack = (box: string, to: number, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/rollback`, { to, revision });
 
+/** Deletes a Box, if it is still at `revision`. `name` is what the user typed, and the password is their own. */
+export const deleteBox = (box: string, name: string, password: string, revision: number) =>
+	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/delete`, { name, password, revision });
+
 export interface Operation {
 	phase: string;
 	/** phase is final. */
