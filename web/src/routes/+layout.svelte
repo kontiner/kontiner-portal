@@ -3,14 +3,17 @@
 	import { page } from '$app/state';
 	import { Button, Tooltip } from 'bits-ui';
 	import SignIn from '#lib/SignIn.svelte';
-	import { load, session, signOut } from '#lib/session.svelte.ts';
+	import type { User } from '#lib/api.ts';
+	import { load, seesNodes, session, signOut } from '#lib/session.svelte.ts';
 	import { button } from '#lib/styles.ts';
 	import type { LayoutProps } from './$types';
 
+	const isAdmin = (u: User) => u.role === 'admin';
 	const pages = [
-		{ path: '/', name: 'Boxes', admin: false },
-		{ path: '/users', name: 'Users', admin: true },
-		{ path: '/activity', name: 'Activity', admin: true }
+		{ path: '/', name: 'Boxes', shown: () => true },
+		{ path: '/nodes', name: 'Nodes', shown: seesNodes },
+		{ path: '/users', name: 'Users', shown: isAdmin },
+		{ path: '/activity', name: 'Activity', shown: isAdmin }
 	];
 
 	let { children }: LayoutProps = $props();
@@ -35,7 +38,7 @@
 			<span class="font-semibold">Kontiner Portal</span>
 			{#if session.user && !session.user.mustChangePassword}
 				<nav class="ml-4 flex gap-4 text-sm">
-					{#each pages.filter((p) => !p.admin || session.user?.role === 'admin') as p (p.path)}
+					{#each pages.filter((p) => session.user && p.shown(session.user)) as p (p.path)}
 						<a
 							href={p.path}
 							aria-current={page.url.pathname === p.path ? 'page' : undefined}

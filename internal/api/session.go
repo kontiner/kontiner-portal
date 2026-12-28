@@ -40,9 +40,13 @@ func (s *server) guard(r route) http.HandlerFunc {
 				writeError(w, http.StatusForbidden, "password_change_required", "Change your password first.")
 				return
 			}
-			need := map[access]auth.Role{viewers: auth.Viewer, operators: auth.Operator, admins: auth.Admin}[r.access]
+			need := map[access]auth.Role{viewers: auth.Viewer, unlimited: auth.Viewer, operators: auth.Operator, admins: auth.Admin}[r.access]
 			if !u.Role.AtLeast(need) {
 				writeError(w, http.StatusForbidden, "forbidden", "Your role may not do this.")
+				return
+			}
+			if r.access == unlimited && u.Boxes != nil {
+				writeError(w, http.StatusForbidden, "forbidden", "Only users who may see every Box can see this.")
 				return
 			}
 		}
