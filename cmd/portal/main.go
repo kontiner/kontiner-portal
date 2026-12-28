@@ -143,8 +143,8 @@ func resetPassword(ctx context.Context, dir string, args []string, stdout io.Wri
 	return nil
 }
 
-// loopback refuses an address that other hosts can reach. Phase 2 of the
-// plan, with user management, is not finished, and cookies need HTTPS there.
+// loopback refuses an address that other hosts can reach: the portal serves
+// plain HTTP and does not check client addresses yet (phase 8 of the plan).
 func loopback(addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {

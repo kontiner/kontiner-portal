@@ -13,6 +13,7 @@ const keep = 365 * 24 * time.Hour
 
 // Entry is one action. It never holds a password or a Secret value.
 type Entry struct {
+	ID     int64     `json:"id"`
 	At     time.Time `json:"at"`
 	User   string    `json:"user"`
 	Action string    `json:"action"`
@@ -37,9 +38,12 @@ func (l Log) Add(ctx context.Context, e Entry) {
 	}
 }
 
-// List returns the newest entries first.
-func (l Log) List(ctx context.Context, limit int) ([]Entry, error) {
-	rows, err := l.DB.QueryContext(ctx, `SELECT at, user, action, target, result, source FROM activity ORDER BY id DESC LIMIT ?`, limit)
+// List returns the newest entries first. before, when it is not 0, continues
+// after the entry with that ID; user, when it is not "", keeps to what that
+// user did or had done to them.
+func (l Log) List(ctx context.Context, limit int, before int64, user string) ([]Entry, error) {
+	rows, err := l.DB.QueryContext(ctx, `SELECT id, at, user, action, target, result, source FROM activity
+		WHERE (?1 = 0 OR id < ?1) AND (?2 = '' OR user = ?2 OR target = ?2) ORDER BY id DESC LIMIT ?3`, before, user, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -48,10 +52,10 @@ func (l Log) List(ctx context.Context, limit int) ([]Entry, error) {
 	for rows.Next() {
 		var e Entry
 		var at int64
-		if err := rows.Scan(&at, &e.User, &e.Action, &e.Target, &e.Result, &e.Source); err != nil {
+		if err := rows.Scan(&e.ID, &at, &e.User, &e.Action, &e.Target, &e.Result, &e.Source); err != nil {
 			return nil, err
 		}
-		e.At = time.Unix(at, 0)
+		e.At = time.Unix(at, 0).UTC()
 		out = append(out, e)
 	}
 	return out, rows.Err()

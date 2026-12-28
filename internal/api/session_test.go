@@ -156,6 +156,7 @@ var routeAccess = map[string][]string{
 	"PUT /api/users/{name}":           {"admin"},
 	"DELETE /api/users/{name}":        {"admin"},
 	"POST /api/users/{name}/password": {"admin"},
+	"GET /api/activity":               {"admin"},
 }
 
 func TestEveryRouteWithEveryRole(t *testing.T) {
@@ -308,7 +309,7 @@ func TestActivityLog(t *testing.T) {
 	c := p.signIn("viewer")
 	p.do(c, "POST", "/api/password", `{"current":"`+password+`","new":"a new long phrase"}`)
 	p.do(c, "DELETE", "/api/session", "")
-	entries, err := p.cfg.Log.List(t.Context(), 10)
+	entries, err := p.cfg.Log.List(t.Context(), 10, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}

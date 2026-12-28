@@ -87,7 +87,7 @@ func TestManageUsers(t *testing.T) {
 		t.Error("the list has password hashes")
 	}
 
-	entries, err := p.cfg.Log.List(t.Context(), 100)
+	entries, err := p.cfg.Log.List(t.Context(), 100, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestUserRequestsThatAreRefused(t *testing.T) {
 	if after := p.want(admin, "GET", "/api/users", "", 200); after != before {
 		t.Errorf("a refused request changed the users:\n%s\n%s", before, after)
 	}
-	entries, _ := p.cfg.Log.List(t.Context(), 1)
+	entries, _ := p.cfg.Log.List(t.Context(), 1, 0, "")
 	if len(entries) != 1 || entries[0].Result != "refused: last active admin" {
 		t.Errorf("log %+v", entries)
 	}
