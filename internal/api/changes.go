@@ -56,6 +56,32 @@ func (s *server) scale(w http.ResponseWriter, r *http.Request, u auth.User) {
 		})
 }
 
+// RestartRequest is the body of POST /api/boxes/{box}/workloads/{workload}/restart.
+type RestartRequest struct {
+	Revision int64 `json:"revision"` // as in ScaleRequest
+}
+
+func (s *server) restart(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b, wl := s.workload(w, r, u)
+	if wl == nil {
+		return
+	}
+	var req RestartRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Revision < 1 {
+		writeError(w, http.StatusBadRequest, "invalid", "Give the Box's revision.")
+		return
+	}
+	s.change(w, r, u, b, req.Revision, "restart", b.Name+"/"+wl.Name, fmt.Sprintf("all instances, from revision %d", req.Revision),
+		func(ctx context.Context) (*sdk.Result, error) {
+			// What RestartWorkload does, which has no condition on the revision.
+			patch := map[string]any{"restartedAt": time.Now().UTC().Format(time.RFC3339Nano)}
+			return s.Cluster.PatchWorkload(ctx, b.Name, wl.Name, patch, sdk.PatchOptions{IfRevision: req.Revision})
+		})
+}
+
 // RollbackRequest is the body of POST /api/boxes/{box}/rollback.
 type RollbackRequest struct {
 	To       int64 `json:"to"`       // the earlier revision to return to

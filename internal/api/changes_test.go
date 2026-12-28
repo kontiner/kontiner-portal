@@ -64,6 +64,30 @@ func (c *changingCluster) Scale(_ context.Context, box, workload string, replica
 	return res, nil
 }
 
+func (c *changingCluster) PatchWorkload(_ context.Context, box, workload string, patch any, o sdk.PatchOptions) (*sdk.Result, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fields, _ := patch.(map[string]any)
+	at, err := time.Parse(time.RFC3339Nano, fmt.Sprint(fields["restartedAt"]))
+	if len(fields) != 1 || err != nil || time.Since(at).Abs() > time.Minute {
+		return nil, fmt.Errorf("not a restart: %v", patch)
+	}
+	c.calls = append(c.calls, fmt.Sprintf("%s/%s restart if %d", box, workload, o.IfRevision))
+	if c.race != nil {
+		c.race()
+	}
+	if c.scaleErr != nil {
+		return nil, c.scaleErr
+	}
+	if o.IfRevision != 0 && o.IfRevision != c.revision {
+		return nil, &sdk.APIError{Status: 412, Code: "conflict", Message: "stale revision"}
+	}
+	c.revision++
+	res := &sdk.Result{OperationID: fmt.Sprintf("op-%d", c.revision), Box: box, Revision: c.revision, Phase: sdk.PhaseRunning, Changed: true}
+	c.operations[res.OperationID] = res
+	return res, nil
+}
+
 func (c *changingCluster) Rollback(_ context.Context, box string, to int64, o sdk.ActionOptions) (*sdk.Result, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -111,7 +135,7 @@ func scaled(t *testing.T, l audit.Log) []string {
 	}
 	var out []string
 	for _, e := range slices.Backward(entries) {
-		if e.Action == "scale" || e.Action == "roll back" {
+		if e.Action == "scale" || e.Action == "roll back" || e.Action == "restart" {
 			if e.Source != "127.0.0.1" || e.At.IsZero() {
 				t.Errorf("entry %+v", e)
 			}
@@ -453,4 +477,92 @@ func TestRollbackRefusedByTheMaster(t *testing.T) {
 		log = append(log, "operator shop "+x.log)
 	}
 	eventually(t, p.cfg.Log, log...)
+}
+
+const restartWeb = "/api/boxes/shop/workloads/web/restart"
+
+func TestRestart(t *testing.T) {
+	t.Parallel()
+	for _, who := range []string{"operator", "admin", "shop-operator"} {
+		for phase, result := range map[string]string{sdk.PhaseSucceeded: "succeeded", sdk.PhaseFailed: "failed"} {
+			cluster := newChanging()
+			p := newPortal(t, cluster)
+			go Follow(t.Context(), cluster, p.cfg.Log, 5*time.Millisecond)
+			if got := strings.TrimSpace(p.want(p.signIn(who), "POST", restartWeb, `{"revision":4}`, 202)); got != `{"operation":"op-5"}` {
+				t.Errorf("%s: %s", who, got)
+			}
+			if want := []string{"shop/web restart if 4"}; !slices.Equal(cluster.calls, want) {
+				t.Errorf("%s: the master got %q, want %q", who, cluster.calls, want)
+			}
+			start := who + " shop/web started: all instances, from revision 4"
+			eventually(t, p.cfg.Log, start)
+			cluster.set(func() { cluster.operations["op-5"].Phase = phase })
+			eventually(t, p.cfg.Log, start, who+" shop/web "+result+": all instances, from revision 4")
+			entries, err := p.cfg.Log.List(t.Context(), 100, 0, "")
+			if err != nil || entries[0].Action != "restart" || entries[1].Action != "restart" { // newest first
+				t.Errorf("%s: %+v %v", who, entries, err)
+			}
+		}
+	}
+}
+
+func TestRestartConflict(t *testing.T) {
+	t.Parallel()
+	cluster := newChanging()
+	p := newPortal(t, cluster)
+	c := p.signIn("operator")
+	if got := code(t, p.want(c, "POST", restartWeb, `{"revision":3}`, 409)); got != "box_changed" {
+		t.Error(got)
+	}
+	if len(cluster.calls) != 0 {
+		t.Errorf("the master got %q", cluster.calls)
+	}
+	cluster.set(func() { cluster.race = func() { cluster.revision = 5 } }) // faster by a moment
+	if got := code(t, p.want(c, "POST", restartWeb, `{"revision":4}`, 409)); got != "box_changed" {
+		t.Error(got)
+	}
+	if len(cluster.operations) != 1 { // op-billing
+		t.Errorf("operations: %v", cluster.operations)
+	}
+	eventually(t, p.cfg.Log, "operator shop/web refused: all instances, from revision 3: the Box had changed",
+		"operator shop/web refused: all instances, from revision 4: the Box had changed")
+}
+
+func TestRestartNotAllowed(t *testing.T) {
+	t.Parallel()
+	cluster := newChanging()
+	p := newPortal(t, cluster)
+	const body = `{"revision":4}`
+	for _, x := range []struct {
+		who, workload string
+		status        int
+		code          string
+	}{
+		{"viewer", "shop/workloads/web", 403, "forbidden"}, {"shop-viewer", "shop/workloads/web", 403, "forbidden"},
+		{"new-admin", "shop/workloads/web", 403, "password_change_required"},
+		{"shop-operator", "billing/workloads/web", 404, "not_found"}, {"operator", "ghost/workloads/web", 404, "not_found"},
+		{"operator", "shop/workloads/ghost", 404, "not_found"}, {"operator", "portal/workloads/web", 403, "forbidden"},
+		{"operator", "plugin-vault/workloads/web", 403, "plugin_managed"}, {"admin", "plugin-vault/workloads/web", 403, "plugin_managed"},
+	} {
+		if got := code(t, p.want(p.signIn(x.who), "POST", "/api/boxes/"+x.workload+"/restart", body, x.status)); got != x.code {
+			t.Errorf("%s, %s: %s, want %s", x.who, x.workload, got, x.code)
+		}
+	}
+	p.want(p.browser(), "POST", restartWeb, body, 401)
+	c := p.signIn("operator")
+	for _, body := range []string{``, `{}`, `{"revision":0}`, `{"revision":-1}`, `{"revision":4,"image":"x"}`} {
+		p.want(c, "POST", restartWeb, body, 400)
+	}
+	if len(cluster.calls) != 0 {
+		t.Errorf("the master got %q", cluster.calls)
+	}
+	// A plugin's agent in another Box, as the master refuses it.
+	cluster.set(func() {
+		cluster.scaleErr = &sdk.APIError{Status: 400, Code: "invalid", Message: "workload web is the agent of plugin vault, which manages it"}
+	})
+	if got := code(t, p.want(c, "POST", restartWeb, body, 403)); got != "plugin_managed" {
+		t.Error(got)
+	}
+	cluster.set(func() { cluster.scaleErr = nil })
+	p.want(p.signIn("admin"), "POST", "/api/boxes/portal/workloads/web/restart", body, 202)
 }

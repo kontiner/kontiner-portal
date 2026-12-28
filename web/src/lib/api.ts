@@ -278,6 +278,10 @@ export async function scaleWorkload(box: string, name: string, replicas: number,
 	return (await call<{ operation: string }>('POST', path, { replicas, revision })).operation;
 }
 
+/** Replaces every instance of a workload, if the Box is still at `revision`. */
+export const restartWorkload = (box: string, workload: string, revision: number) =>
+	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}/restart`, { revision });
+
 /** Returns a Box to an earlier revision, if it is still at `revision`. */
 export const rollBack = (box: string, to: number, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/rollback`, { to, revision });

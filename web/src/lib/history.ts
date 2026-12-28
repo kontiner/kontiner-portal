@@ -21,7 +21,7 @@ export function describe(c: Change): string {
 	if (c.change !== 'changed') return `${member} ${c.change}`;
 	const again = ' (maybe the same again)';
 	if (c.fields.length === 0) return `${member} changed${c.maybe ? again : ''}`;
-	const names: Record<string, string> = { configContents: 'contents of its Configs', secretContents: 'contents of its Secrets' };
+	const names: Record<string, string> = { configContents: 'contents of its Configs', secretContents: 'contents of its Secrets', restartedAt: 'restarted' };
 	const fields = c.fields.map((f) => {
 		const name = names[f.name.replace(/^job\./, '')] ?? f.name;
 		return f.from || f.to ? `${name} ${f.from || 'none'} to ${f.to || 'none'}` : name + (f.maybe ? again : '');
