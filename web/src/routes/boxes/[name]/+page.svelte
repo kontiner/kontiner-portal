@@ -11,6 +11,7 @@
 	import { boxStatus, lastRunStatus, volumeStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
+	import { formatVolume } from '#lib/units.ts';
 
 	const name = $derived(page.params.name ?? '');
 	// Another name starts afresh, so one Box never shows another's data.
@@ -129,12 +130,14 @@
 	<Table
 		title="Volumes"
 		empty="This Box has no volumes."
-		columns={['Name', 'Status', 'Node', 'Used by']}
+		columns={['Name', 'Status', 'Space used', 'Node', 'Used by']}
+		numeric={['Space used']}
 		items={b.volumes}
 	>
 		{#snippet row(v)}
 			<th scope="row">{v.name}</th>
 			<td class="whitespace-nowrap"><StatusDot status={volumeStatus(v)} /></td>
+			<td class="text-right whitespace-nowrap tabular-nums">{formatVolume(v).used}<small>{formatVolume(v).limit}</small></td>
 			<td>{v.nodes.join(', ')}</td>
 			<td class="break-all">{v.usedBy}</td>
 		{/snippet}

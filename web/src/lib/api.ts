@@ -79,7 +79,7 @@ export interface Ingress {
 	backends: number;
 }
 
-/** A volume that the Box declares. Kontiner does not report its size. */
+/** A volume that the Box declares. */
 export interface Volume {
 	name: string;
 	/** Ready, Creating, or Missing. */
@@ -88,6 +88,11 @@ export interface Volume {
 	nodes: string[];
 	/** The Box's instance that mounts it, or ''. */
 	usedBy: string;
+	/** Missing when not known; 0 means that it is empty. */
+	usedBytes?: number;
+	/** Missing when not known, or when unlimited says that there is none. */
+	limitBytes?: number;
+	unlimited: boolean;
 }
 
 export interface BoxDetail extends Box {

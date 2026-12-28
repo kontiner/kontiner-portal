@@ -19,3 +19,11 @@ export function formatUsedCores(cores: number): string {
 
 /** Thousandths of a core as cores. */
 export const formatCores = (millis: number) => String(millis / 1000);
+
+/** What a volume uses, and its own limit: not the free space of its node. */
+export function formatVolume(v: { usedBytes?: number; limitBytes?: number; unlimited: boolean }): { used: string; limit: string } {
+	return {
+		used: v.usedBytes === undefined ? 'Unknown' : formatBytes(v.usedBytes),
+		limit: v.limitBytes !== undefined ? `limit ${formatBytes(v.limitBytes)}` : v.unlimited ? 'no limit' : 'limit unknown'
+	};
+}
