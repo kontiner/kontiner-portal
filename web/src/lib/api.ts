@@ -11,12 +11,19 @@ export interface Box {
 	updatedAt: string;
 }
 
+export type Role = 'viewer' | 'operator' | 'admin';
+
 export interface User {
 	name: string;
-	role: 'viewer' | 'operator' | 'admin';
+	role: Role;
 	/** null: every Box. */
 	boxes: string[] | null;
 	mustChangePassword: boolean;
+}
+
+/** A user as an admin sees it. */
+export interface Account extends User {
+	disabled: boolean;
 }
 
 /** An answer from the portal that is not a success, or no answer at all. */
@@ -109,4 +116,25 @@ export const changePassword = (current: string, next: string) =>
 
 export async function listBoxes(signal?: AbortSignal): Promise<Box[]> {
 	return (await call<{ items: Box[] }>('GET', '/api/boxes', undefined, signal)).items;
+}
+
+export async function listUsers(signal?: AbortSignal): Promise<Account[]> {
+	return (await call<{ items: Account[] }>('GET', '/api/users', undefined, signal)).items;
+}
+
+const userPath = (name: string) => `/api/users/${encodeURIComponent(name)}`;
+
+/** Returns the new user's first password. */
+export async function addUser(name: string, role: Role, boxes: string[] | null): Promise<string> {
+	return (await call<{ password: string }>('POST', '/api/users', { name, role, boxes })).password;
+}
+
+export const changeUser = (u: Pick<Account, 'name' | 'role' | 'boxes' | 'disabled'>) =>
+	call<void>('PUT', userPath(u.name), { role: u.role, boxes: u.boxes, disabled: u.disabled });
+
+export const deleteUser = (name: string) => call<void>('DELETE', userPath(name));
+
+/** Returns the new password. */
+export async function resetPassword(name: string): Promise<string> {
+	return (await call<{ password: string }>('POST', `${userPath(name)}/password`)).password;
 }

@@ -1,10 +1,16 @@
 <script lang="ts">
 	import '../app.css';
+	import { page } from '$app/state';
 	import { Button, Tooltip } from 'bits-ui';
 	import SignIn from '#lib/SignIn.svelte';
 	import { load, session, signOut } from '#lib/session.svelte.ts';
 	import { button } from '#lib/styles.ts';
 	import type { LayoutProps } from './$types';
+
+	const pages = [
+		{ path: '/', name: 'Boxes' },
+		{ path: '/users', name: 'Users' }
+	];
 
 	let { children }: LayoutProps = $props();
 	let problem = $state('');
@@ -26,6 +32,18 @@
 		<div class="mx-auto flex max-w-6xl items-center gap-2 px-4 py-3">
 			<img src="/favicon.svg" alt="" class="size-6" />
 			<span class="font-semibold">Kontiner Portal</span>
+			{#if session.user?.role === 'admin' && !session.user.mustChangePassword}
+				<nav class="ml-4 flex gap-4 text-sm">
+					{#each pages as p (p.path)}
+						<a
+							href={p.path}
+							aria-current={page.url.pathname === p.path ? 'page' : undefined}
+							class="text-stone-500 hover:underline aria-[current]:font-medium aria-[current]:text-stone-900 dark:text-stone-400 dark:aria-[current]:text-stone-100"
+							>{p.name}</a
+						>
+					{/each}
+				</nav>
+			{/if}
 			{#if session.user}
 				<span class="ml-auto text-sm">
 					{session.user.name}
