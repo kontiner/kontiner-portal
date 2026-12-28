@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button } from 'bits-ui';
+	import NodeUsageCell from '#lib/NodeUsageCell.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
@@ -9,7 +10,7 @@
 	import { nodeStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo } from '#lib/time.ts';
-	import { formatBytes, formatCores } from '#lib/units.ts';
+	import { formatBytes } from '#lib/units.ts';
 
 	const allowed = $derived(!!session.user && seesNodes(session.user));
 
@@ -40,17 +41,20 @@
 		<Table
 			title="Nodes"
 			empty="This cluster has no nodes."
-			columns={['Name', 'Status', 'Last report', 'CPU for instances', 'Memory for instances', 'Free disk', 'Version']}
-			numeric={['CPU for instances', 'Memory for instances', 'Free disk']}
+			columns={['Name', 'Status', 'Last report', 'CPU cores', 'RAM', 'Disk', 'Version']}
+			numeric={['CPU cores', 'RAM', 'Disk']}
 			items={nodes.data}
 		>
 			{#snippet row(n)}
 				<th scope="row">{n.name}<small>{n.arch}</small></th>
 				<td><StatusDot status={nodeStatus(n)} /></td>
 				<td class="whitespace-nowrap">{n.lastHeartbeat ? formatAgo(n.lastHeartbeat, nodes.now) : 'never'}</td>
-				<td class="text-right tabular-nums">{formatCores(n.allocatable.cpuMillis)} cores</td>
-				<td class="text-right tabular-nums">{formatBytes(n.allocatable.memBytes)}</td>
-				<td class="text-right tabular-nums">{n.lastHeartbeat ? formatBytes(n.freeDiskBytes) : 'Unknown'}</td>
+				<td class="text-right tabular-nums"><NodeUsageCell usage={n.cpu} kind="cpu" /></td>
+				<td class="text-right tabular-nums"><NodeUsageCell usage={n.memory} kind="memory" /></td>
+				<td class="text-right whitespace-nowrap tabular-nums">
+					{n.disk.used === undefined ? 'Unknown' : `${formatBytes(n.disk.used)} used`}
+					{#if n.disk.free !== undefined}<small>{formatBytes(n.disk.free)} free</small>{/if}
+				</td>
 				<td>{n.agentVersion}</td>
 			{/snippet}
 		</Table>

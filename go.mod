@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/savana-id/kontiner v0.1.51-0.20261228030250-630454e0940b
+	github.com/savana-id/kontiner v0.1.51-0.20261228031002-b84d36865dae
 	golang.org/x/crypto v0.62.0
 	modernc.org/sqlite v1.64.0
 )
