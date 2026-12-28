@@ -50,7 +50,7 @@
 				<td class="whitespace-nowrap">{n.lastHeartbeat ? formatAgo(n.lastHeartbeat, nodes.now) : 'never'}</td>
 				<td class="text-right tabular-nums">{formatCores(n.allocatable.cpuMillis)} cores</td>
 				<td class="text-right tabular-nums">{formatBytes(n.allocatable.memBytes)}</td>
-				<td class="text-right tabular-nums">{formatBytes(n.freeDiskBytes)}</td>
+				<td class="text-right tabular-nums">{n.lastHeartbeat ? formatBytes(n.freeDiskBytes) : 'Unknown'}</td>
 				<td>{n.agentVersion}</td>
 			{/snippet}
 		</Table>
