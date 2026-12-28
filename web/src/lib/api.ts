@@ -453,6 +453,10 @@ export const deleteInstance = (box: string, workload: string, id: string) =>
 export const rollBack = (box: string, to: number, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/rollback`, { to, revision });
 
+/** Whether the master can delete a Box only if it is still as the user saw it; it deletes nothing. */
+export const canDeleteBox = async (box: string) =>
+	(await call<{ supported: boolean }>('GET', `/api/boxes/${encodeURIComponent(box)}/delete`)).supported;
+
 /** Deletes a Box, if it is still at `revision`. `name` is what the user typed, and the password is their own. */
 export const deleteBox = (box: string, name: string, password: string, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/delete`, { name, password, revision });

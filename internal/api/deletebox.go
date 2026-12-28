@@ -43,21 +43,40 @@ func (s *server) deleteBox(w http.ResponseWriter, r *http.Request, u auth.User) 
 		if no := s.wrongPassword(r, u, req.Password); no != nil {
 			return nil, no
 		}
-		// The master cannot delete a Box only if it is still at a revision, and
-		// checking a password takes a while. So look again just before.
-		now, err := s.Cluster.GetBox(ctx, b.Name)
-		if err == nil && now.Revision != req.Revision {
-			return nil, sdk.ErrPrecondition
-		}
-		var res *sdk.Result
-		if err == nil {
-			res, err = s.Cluster.DeleteBox(ctx, b.Name, sdk.ActionOptions{})
-		}
+		res, err := s.Cluster.DeleteBox(ctx, b.Name, sdk.ActionOptions{IfRevision: req.Revision})
 		if errors.Is(err, sdk.ErrNotFound) {
 			return nil, &refusal{http.StatusNotFound, "no_box", "This Box no longer exists.", "no such Box"}
 		}
 		return res, err
 	})
+}
+
+// DeleteCheck is the answer of GET /api/boxes/{box}/delete.
+type DeleteCheck struct {
+	// Supported: the master can delete a Box only if it is still as the user
+	// saw it. The portal deletes none otherwise.
+	Supported bool `json:"supported"`
+}
+
+func (s *server) deleteCheck(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b := s.box(w, r, u)
+	if b == nil {
+		return
+	}
+	// No Box has this revision, so a master that knows the condition finds it
+	// invalid. An older one has no such call.
+	_, err := s.Cluster.DeleteBox(r.Context(), b.Name, sdk.ActionOptions{IfRevision: -1})
+	switch {
+	case errors.Is(err, sdk.ErrInvalid):
+		writeJSON(w, http.StatusOK, DeleteCheck{true})
+	case errors.Is(err, sdk.ErrIncompatible):
+		writeJSON(w, http.StatusOK, DeleteCheck{false})
+	default:
+		if err == nil {
+			err = errors.New("the master accepted revision -1")
+		}
+		clusterError(w, r, err)
+	}
 }
 
 // wrongPassword checks the user's password again.
