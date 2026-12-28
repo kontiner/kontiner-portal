@@ -3,6 +3,7 @@
 	import { Button } from 'bits-ui';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
+	import Table from '#lib/Table.svelte';
 	import { getWorkload } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { instanceStatus, workloadStatus } from '#lib/status.ts';
@@ -40,37 +41,23 @@
 		<div><dt>Image</dt><dd class="break-all">{w.image}</dd></div>
 	</dl>
 
-	<h2 class="mb-2 font-semibold">Instances</h2>
-	{#if w.items.length === 0}
-		<p class="text-sm text-stone-500 dark:text-stone-400">This workload has no instances.</p>
-	{:else}
-		<div class="overflow-x-auto rounded-lg border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
-			<table class="w-full text-left text-sm">
-				<thead class="border-b border-stone-200 text-stone-500 dark:border-stone-800 dark:text-stone-400">
-					<tr>
-						<th scope="col" class="px-4 py-2 font-medium">ID</th>
-						<th scope="col" class="px-4 py-2 font-medium">Status</th>
-						<th scope="col" class="px-4 py-2 font-medium">Node</th>
-						<th scope="col" class="px-4 py-2 text-right font-medium">Revision</th>
-						<th scope="col" class="px-4 py-2 font-medium">Last report</th>
-					</tr>
-				</thead>
-				<tbody class="divide-y divide-stone-100 dark:divide-stone-800">
-					{#each w.items as i (i.id)}
-						<tr>
-							<th scope="row" class="px-4 py-2 font-medium break-all">{i.id}</th>
-							<td class="px-4 py-2 whitespace-nowrap"><StatusDot status={instanceStatus(i)} /></td>
-							<td class="px-4 py-2">{i.node}</td>
-							<td class="px-4 py-2 text-right tabular-nums">
-								{i.revision}{#if i.revision !== w.revision}<span class="text-stone-500 dark:text-stone-400">, old</span>{/if}
-							</td>
-							<td class="px-4 py-2 break-words">{i.reason}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	{/if}
+	<Table
+		title="Instances"
+		empty="This workload has no instances."
+		columns={['ID', 'Status', 'Node', 'Revision', 'Last report']}
+		numeric={['Revision']}
+		items={w.items}
+	>
+		{#snippet row(i)}
+			<th scope="row" class="break-all">{i.id}</th>
+			<td class="whitespace-nowrap"><StatusDot status={instanceStatus(i)} /></td>
+			<td>{i.node}</td>
+			<td class="text-right tabular-nums">
+				{i.revision}{#if i.revision !== w.revision}<span class="text-stone-500 dark:text-stone-400">, old</span>{/if}
+			</td>
+			<td class="break-words">{i.reason}</td>
+		{/snippet}
+	</Table>
 {:else if !workload.problem}
 	<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>
 {/if}

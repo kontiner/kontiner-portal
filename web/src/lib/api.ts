@@ -38,9 +38,35 @@ export interface CronJob {
 	last?: { phase: string; scheduled: string; reason: string };
 }
 
+export interface Service {
+	name: string;
+	/** ClusterIP or NodePort. */
+	type: string;
+	protocol: string;
+	port: number;
+	/** The port in the instance. */
+	targetPort: number;
+	/** Missing unless type is NodePort. */
+	nodePort?: number;
+	workload: string;
+	/** Ready instances that it reaches. */
+	endpoints: number;
+}
+
+export interface Ingress {
+	name: string;
+	host: string;
+	path: string;
+	service: string;
+	/** Ready instances behind it. */
+	backends: number;
+}
+
 export interface BoxDetail extends Box {
 	workloads: Workload[];
 	cronJobs: CronJob[];
+	services: Service[];
+	ingresses: Ingress[];
 }
 
 export interface Instance {
