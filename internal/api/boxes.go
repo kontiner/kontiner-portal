@@ -285,13 +285,23 @@ type Instance struct {
 	Ready    bool   `json:"ready"`
 	Stopping bool   `json:"stopping"`
 	Revision int64  `json:"revision"`
-	Reason   string `json:"reason"` // what the worker last reported, or ""
+	Reason   string `json:"reason"`       // what the worker last reported, or ""
+	IP       string `json:"ip,omitempty"` // internal; left out until it is reported
 	// CPUCores and MemoryBytes are left out when they are not known; 0
 	// means that the instance uses nothing. ReportedAt is left out when it
 	// was never reported, or the master is too old to say.
 	CPUCores    *float64  `json:"cpuCores,omitempty"`
 	MemoryBytes *uint64   `json:"memoryBytes,omitempty"`
 	ReportedAt  time.Time `json:"reportedAt,omitzero"`
+}
+
+func instance(in sdk.Instance) Instance {
+	x := Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
+		Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason, IP: in.IP}
+	if u := in.Usage; u != nil {
+		x.CPUCores, x.MemoryBytes, x.ReportedAt = u.CPUCores, u.MemoryBytes, u.ReportedAt
+	}
+	return x
 }
 
 func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -301,12 +311,7 @@ func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User
 	}
 	out := WorkloadDetail{Workload: workload(*wl), Box: b.Name, Revision: b.Revision, Plugin: pluginBox(b.Name) || wl.Plugin != "", Items: make([]Instance, 0, len(wl.Instances))}
 	for _, in := range wl.Instances {
-		x := Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
-			Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason}
-		if u := in.Usage; u != nil {
-			x.CPUCores, x.MemoryBytes, x.ReportedAt = u.CPUCores, u.MemoryBytes, u.ReportedAt
-		}
-		out.Items = append(out.Items, x)
+		out.Items = append(out.Items, instance(in))
 	}
 	writeJSON(w, http.StatusOK, out)
 }

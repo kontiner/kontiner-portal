@@ -33,6 +33,7 @@ type Cluster interface {
 	ListServices(ctx context.Context) ([]sdk.Service, error)
 	ListIngresses(ctx context.Context) ([]sdk.Ingress, error)
 	ListVolumes(ctx context.Context) ([]sdk.Volume, error)
+	ListSecrets(ctx context.Context, box string) ([]sdk.SecretMetadata, error)
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
 	Scale(ctx context.Context, box, workload string, replicas int, o sdk.PatchOptions) (*sdk.Result, error)
 	SetImage(ctx context.Context, box, workload, image string, o sdk.PatchOptions) (*sdk.Result, error)
@@ -95,6 +96,8 @@ func (s *server) routes() []route {
 		{"DELETE /api/boxes/{box}/workloads/{workload}/instances/{instance}", operators, s.deleteInstance},
 		{"POST /api/boxes/{box}/rollback", operators, s.rollback},
 		{"GET /api/boxes/{box}/operations/{operation}", operators, s.operation},
+		{"GET /api/boxes/{box}/secrets", viewers, s.listSecrets},
+		{"GET /api/boxes/{box}/instances/{instance}", viewers, s.getInstance},
 		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},
 		{"GET /api/boxes/{box}/revisions", viewers, s.history},
 		{"GET /api/boxes/{box}/comparison", viewers, s.compare},

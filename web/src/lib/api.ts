@@ -112,11 +112,28 @@ export interface Instance {
 	revision: number;
 	/** What the worker last reported, or ''. */
 	reason: string;
+	/** Internal; missing until the worker reports it. */
+	ip?: string;
 	/** Missing when not known; 0 means that it uses nothing. */
 	cpuCores?: number;
 	memoryBytes?: number;
 	/** Missing before the first report, and from an older master. */
 	reportedAt?: string;
+}
+
+/** Of a workload or of a CronJob. */
+export interface InstanceDetail extends Instance {
+	workload?: string;
+	cronJob?: string;
+}
+
+/** A Secret; its values never leave Kontiner. */
+export interface Secret {
+	name: string;
+	keys: string[];
+	/** A plugin keeps it in sync with Vault. */
+	synced: boolean;
+	updatedAt?: string;
 }
 
 export interface LogLine {
@@ -449,6 +466,12 @@ export const getHistory = (box: string, query: URLSearchParams, signal?: AbortSi
 /** from is the older revision. The server checks both. */
 export const getComparison = (box: string, from: string, to: string, signal?: AbortSignal) =>
 	call<Comparison>('GET', `/api/boxes/${encodeURIComponent(box)}/comparison?${new URLSearchParams({ from, to })}`, undefined, signal);
+
+export const getSecrets = (box: string, signal?: AbortSignal) =>
+	call<Secret[]>('GET', `/api/boxes/${encodeURIComponent(box)}/secrets`, undefined, signal);
+
+export const getInstance = (box: string, id: string, signal?: AbortSignal) =>
+	call<InstanceDetail>('GET', `/api/boxes/${encodeURIComponent(box)}/instances/${encodeURIComponent(id)}`, undefined, signal);
 
 export const getWorkload = (box: string, name: string, signal?: AbortSignal) =>
 	call<WorkloadDetail>(

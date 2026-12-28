@@ -7,7 +7,7 @@
 	import UsageHistory from '#lib/UsageHistory.svelte';
 	import Table from '#lib/Table.svelte';
 	import UsageCell from '#lib/UsageCell.svelte';
-	import { getBox } from '#lib/api.ts';
+	import { getBox, getSecrets } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { boxStatus, lastRunStatus, volumeStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
@@ -21,6 +21,12 @@
 		return new Polled((signal) => getBox(of, signal));
 	});
 	$effect(() => box.start());
+
+	const secrets = $derived.by(() => {
+		const of = name;
+		return new Polled((signal) => getSecrets(of, signal), 30_000);
+	});
+	$effect(() => secrets.start());
 
 	const b = $derived(box.data);
 </script>
@@ -145,6 +151,25 @@
 			<td class="break-all">{v.usedBy}</td>
 		{/snippet}
 	</Table>
+
+	{#if secrets.data}
+		<Table
+			title="Secrets"
+			empty="This Box has no Secrets."
+			columns={['Name', 'Keys', 'Updated']}
+			items={secrets.data}
+		>
+			{#snippet row(s)}
+				<th scope="row" class="break-all">{s.name}{#if s.synced}<small>Synced from Vault</small>{/if}</th>
+				<td class="break-all">{#each s.keys as key (key)}<code class="mr-3 inline-block">{key}</code>{:else}None{/each}</td>
+				<td>{#if s.updatedAt}{formatDateTime(s.updatedAt)}, {formatAgo(s.updatedAt, box.now)}{:else}Unknown{/if}</td>
+			{/snippet}
+		</Table>
+		<p class="mt-2 text-xs text-stone-500 dark:text-stone-400">The portal never sees the values. Change them with <code>kt secret set</code>.</p>
+	{:else if secrets.problem}
+		<h2 class="mt-6 mb-2 font-semibold">Secrets</h2>
+		<Problem problem={secrets.problem} />
+	{/if}
 {:else if !box.problem}
 	<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>
 {/if}

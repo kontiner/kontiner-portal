@@ -152,6 +152,8 @@ var routeAccess = map[string][]string{
 	"POST /api/password":                                                {"new-admin", "viewer", "operator", "admin"},
 	"GET /api/boxes":                                                    {"viewer", "operator", "admin"},
 	"GET /api/boxes/{box}":                                              {"viewer", "operator", "admin"},
+	"GET /api/boxes/{box}/secrets":                                      {"viewer", "operator", "admin"},
+	"GET /api/boxes/{box}/instances/{instance}":                         {"viewer", "operator", "admin"},
 	"GET /api/boxes/{box}/workloads/{workload}":                         {"viewer", "operator", "admin"},
 	"POST /api/boxes/{box}/workloads/{workload}/scale":                  {"operator", "admin"},
 	"POST /api/boxes/{box}/workloads/{workload}/image":                  {"operator", "admin"},
