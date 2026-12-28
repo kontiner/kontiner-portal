@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { linePath, ticks, type Kind } from './chart.ts';
-	import { formatClock } from './time.ts';
 	import { formatBytes, formatUsedCores } from './units.ts';
 	import type { UsageSeries } from './api.ts';
 
@@ -10,8 +9,9 @@
 		series: UsageSeries;
 		/** When a value is from. */
 		at: (i: number) => number;
+		clock: (ms: number) => string;
 	}
-	let { title, kind, series, at }: Props = $props();
+	let { title, kind, series, at, clock }: Props = $props();
 
 	const height = 132;
 	const top = 6; // half a label
@@ -23,7 +23,7 @@
 	const values = $derived(series.values);
 	const last = $derived(values.length - 1);
 	const axis = $derived(ticks(Math.max(0, ...values.map((v) => v ?? 0)), kind));
-	const x = $derived((i: number) => left + (i / last) * Math.max(0, width - left - 6));
+	const x = $derived((i: number) => left + (last && i / last) * Math.max(0, width - left - 6));
 	const y = $derived((v: number) => height - (v / axis[axis.length - 1]) * (height - top));
 	const format = $derived(kind === 'cpu' ? formatUsedCores : formatBytes);
 	const text = $derived((i: number) => {
@@ -46,7 +46,7 @@
 <figure class="min-w-0 rounded-lg border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900">
 	<figcaption class="mb-3 text-sm font-medium">{title}</figcaption>
 	{#if values.every((v) => v === null)}
-		<p class="text-sm text-stone-500 dark:text-stone-400">Nothing was recorded in the last hour.</p>
+		<p class="text-sm text-stone-500 dark:text-stone-400">Nothing was recorded in this time.</p>
 	{:else}
 		<div
 			bind:clientWidth={width}
@@ -57,7 +57,7 @@
 			aria-valuemin={0}
 			aria-valuemax={last}
 			aria-valuenow={on ?? last}
-			aria-valuetext={`${formatClock(at(on ?? last))}: ${text(on ?? last)}`}
+			aria-valuetext={`${clock(at(on ?? last))}: ${text(on ?? last)}`}
 			onpointermove={point}
 			onpointerdown={point}
 			onpointerleave={() => (on = undefined)}
@@ -70,9 +70,9 @@
 					<line x1={left} x2={width} y1={y(t)} y2={y(t)} class="stroke-stone-200 dark:stroke-stone-800" />
 					<text x={left - 8} y={y(t)} dy="0.32em" text-anchor="end" class="fill-current tabular-nums">{format(t)}</text>
 				{/each}
-				{#each [0, last / 2, last] as i (i)}
+				{#each last ? [0, last / 2, last] : [0] as i (i)}
 					<text x={x(i)} y={height + 18} text-anchor={i === 0 ? 'start' : i === last ? 'end' : 'middle'} class="fill-current tabular-nums"
-						>{formatClock(at(i))}</text
+						>{clock(at(i))}</text
 					>
 				{/each}
 				{#if on !== undefined}
@@ -103,7 +103,7 @@
 					style:right={on > last / 2 ? `${width - x(on) + 10}px` : undefined}
 				>
 					<strong class="block text-sm text-stone-900 dark:text-stone-100">{text(on)}</strong>
-					{formatClock(at(on))}
+					{clock(at(on))}
 				</p>
 			{/if}
 		</div>
