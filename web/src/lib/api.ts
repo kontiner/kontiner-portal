@@ -139,6 +139,8 @@ export interface WorkloadDetail extends Workload {
 	box: string;
 	/** The Box's revision. */
 	revision: number;
+	/** A plugin manages the Box, so nobody may change it here. */
+	plugin: boolean;
 	/** Every instance, also those being stopped. */
 	items: Instance[];
 }
@@ -269,6 +271,23 @@ export async function getSession(): Promise<User | null> {
 		throw err;
 	}
 }
+
+/** Starts a change of replicas and returns the operation that rolls it out. */
+export async function scaleWorkload(box: string, name: string, replicas: number, revision: number): Promise<string> {
+	const path = `/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(name)}/scale`;
+	return (await call<{ operation: string }>('POST', path, { replicas, revision })).operation;
+}
+
+export interface Operation {
+	phase: string;
+	/** phase is final. */
+	done: boolean;
+	/** Why it failed, or ''. */
+	reason: string;
+}
+
+export const getOperation = (box: string, id: string, signal?: AbortSignal) =>
+	call<Operation>('GET', `/api/boxes/${encodeURIComponent(box)}/operations/${encodeURIComponent(id)}`, undefined, signal);
 
 export const signIn = (name: string, password: string) =>
 	send<User>('POST', '/api/session', { name, password });

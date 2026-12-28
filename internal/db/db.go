@@ -44,6 +44,19 @@ CREATE TABLE IF NOT EXISTS activity (
 	source TEXT NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS activity_at ON activity (at);
+
+-- Changes of the cluster that a user made, by the operation that rolls each out.
+CREATE TABLE IF NOT EXISTS operations (
+	id       TEXT PRIMARY KEY,
+	at       INTEGER NOT NULL,
+	user     TEXT NOT NULL,
+	action   TEXT NOT NULL,
+	target   TEXT NOT NULL,
+	change   TEXT NOT NULL,
+	source   TEXT NOT NULL,
+	finished INTEGER NOT NULL DEFAULT 0  -- its result is in activity
+) STRICT;
+CREATE INDEX IF NOT EXISTS operations_at ON operations (at);
 `
 
 // Open opens the database in dir, creating both when they are missing.

@@ -1,13 +1,16 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { Button } from 'bits-ui';
+	import Dialog from '#lib/Dialog.svelte';
 	import Problem from '#lib/Problem.svelte';
+	import ScaleForm from '#lib/ScaleForm.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
 	import UsageCell from '#lib/UsageCell.svelte';
 	import UsageHistory from '#lib/UsageHistory.svelte';
 	import { getWorkload } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
+	import { mayChange, session } from '#lib/session.svelte.ts';
 	import { instanceStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo } from '#lib/time.ts';
@@ -23,6 +26,12 @@
 	$effect(() => workload.start());
 
 	const w = $derived(workload.data);
+	let scaling = $state(false);
+	let opened = $state(0); // each time, the form starts afresh
+	$effect(() => {
+		void [box, name]; // another workload closes the form of this one
+		scaling = false;
+	});
 </script>
 
 {#snippet unknown()}<span class="text-stone-500 dark:text-stone-400">Unknown</span>{/snippet}
@@ -35,7 +44,12 @@
 </nav>
 <div class="mt-1 mb-4 flex flex-wrap items-center gap-3">
 	<h1 class="text-xl font-semibold break-all">{name}</h1>
-	<Button.Root onclick={() => workload.load()} class={[button, 'ml-auto']}>Refresh</Button.Root>
+	<div class="ml-auto flex gap-3">
+		{#if w && mayChange(session.user, w)}
+			<Button.Root onclick={() => { opened++; scaling = true; }} class={button}>Change replicas</Button.Root>
+		{/if}
+		<Button.Root onclick={() => workload.load()} class={button}>Refresh</Button.Root>
+	</div>
 </div>
 
 <Problem problem={workload.problem} loadedAt={w && workload.loadedAt} />
@@ -47,6 +61,7 @@
 		<div><dt>CPU cores</dt><dd><UsageCell usage={w.cpu} kind="cpu" /></dd></div>
 		<div><dt>RAM</dt><dd><UsageCell usage={w.memory} kind="memory" /></dd></div>
 		<div><dt>Image</dt><dd class="break-all">{w.image}</dd></div>
+		{#if w.plugin}<div><dt>Managed by</dt><dd>A plugin, so it is read only here</dd></div>{/if}
 	</dl>
 
 	<UsageHistory of={{ box, workload: name }} />
@@ -81,4 +96,10 @@
 	</Table>
 {:else if !workload.problem}
 	<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>
+{/if}
+
+{#if w}
+	<Dialog bind:open={scaling} title="Change the replicas of {name}">
+		{#key opened}<ScaleForm {workload} onclose={() => (scaling = false)} />{/key}
+	</Dialog>
 {/if}

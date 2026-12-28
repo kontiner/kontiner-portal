@@ -99,8 +99,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	activity := audit.Log{DB: database}
+	go api.Follow(ctx, client, activity, 2*time.Second)
 	srv := &http.Server{
-		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: audit.Log{DB: database}, History: history}),
+		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: activity, History: history}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
