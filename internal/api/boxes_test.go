@@ -1,0 +1,112 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/savana-id/kontiner/sdk"
+)
+
+// detailCluster has three Boxes and notes which ones it is asked for.
+type detailCluster struct {
+	fakeCluster
+	mu    sync.Mutex
+	asked []string
+}
+
+func (c *detailCluster) GetBox(_ context.Context, name string) (*sdk.Box, error) {
+	c.mu.Lock()
+	c.asked = append(c.asked, name)
+	c.mu.Unlock()
+	at := time.Date(2026, 12, 28, 1, 2, 3, 0, time.UTC)
+	switch name {
+	case "shop":
+		web := []sdk.Instance{{ID: "a", Ready: true, IP: "10.9.8.7"}, {ID: "b", Reason: "crashed"}, {ID: "old", Ready: true, Stopping: true}}
+		return &sdk.Box{Name: "shop", Revision: 4, LastSucceededRevision: 3, LastOperationPhase: "Failed", Updated: at, Instances: web,
+			Workloads: []sdk.Workload{
+				{Box: "shop", Name: "web", Image: "registry.example/web:2", Replicas: 2, Instances: web, Env: []sdk.EnvVar{{Name: "DB_PASSWORD", Value: "dummy-Passw0rd"}}},
+				{Box: "shop", Name: "off", Image: "registry.example/off:1"},
+			}}, nil
+	case "billing": // no workloads
+		return &sdk.Box{Name: "billing", Revision: 1, Updated: at}, nil
+	case "broken":
+		return nil, &sdk.TransportError{Err: errors.New("dial tcp 10.1.2.3:6443: refused")}
+	}
+	return nil, &sdk.APIError{Status: 404, Code: "not_found", Message: "store: key not found"}
+}
+
+func TestBoxDetailForEveryRole(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, &detailCluster{})
+	want := `{"name":"shop","revision":4,"lastSucceededRevision":3,"lastOperationPhase":"Failed","instances":2,"ready":1,"updatedAt":"2026-12-28T01:02:03Z",` +
+		`"workloads":[{"name":"web","image":"registry.example/web:2","replicas":2,"instances":2,"ready":1},{"name":"off","image":"registry.example/off:1","replicas":0,"instances":0,"ready":0}]}`
+	// The whole answer is compared, so no environment value can be in it.
+	for _, who := range []string{"viewer", "operator", "admin", "shop-viewer", "shop-operator"} {
+		if got := strings.TrimSpace(p.want(p.signIn(who), "GET", "/api/boxes/shop", "", 200)); got != want {
+			t.Errorf("%s: %s\nwant %s", who, got, want)
+		}
+	}
+	p.want(p.browser(), "GET", "/api/boxes/shop", "", 401)
+	p.want(p.signIn("new-admin"), "GET", "/api/boxes/shop", "", 403)
+}
+
+func TestEmptyBox(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, &detailCluster{})
+	got := p.want(p.signIn("viewer"), "GET", "/api/boxes/billing", "", 200)
+	if !strings.Contains(got, `"instances":0,"ready":0,`) || !strings.Contains(got, `"workloads":[]`) {
+		t.Errorf("empty Box: %s", got)
+	}
+}
+
+// Asking directly for a Box outside the limit tells nothing: the answer is
+// the one for a Box that does not exist, and the cluster is not asked.
+func TestBoxOutsideTheLimit(t *testing.T) {
+	t.Parallel()
+	cluster := &detailCluster{}
+	p := newPortal(t, cluster)
+	missing := p.want(p.signIn("viewer"), "GET", "/api/boxes/ghost", "", 404)
+	cluster.asked = nil
+	for who, boxes := range map[string][]string{
+		"shop-viewer":   {"billing", "ghost", "broken", "SHOP", "shop%2F..%2Fbilling", "%2e%2e%2fbilling"},
+		"shop-operator": {"billing", "ghost"},
+		"no-boxes":      {"shop", "billing"},
+		"viewer":        {"Not-A-Name", "a%2Fb", "a%00b"},
+	} {
+		c := p.signIn(who)
+		for _, box := range boxes {
+			if got := p.want(c, "GET", "/api/boxes/"+box, "", 404); got != missing {
+				t.Errorf("%s, %s: %s\nwant %s", who, box, got, missing)
+			}
+		}
+	}
+	if len(cluster.asked) != 0 {
+		t.Errorf("the cluster was asked for %q", cluster.asked)
+	}
+}
+
+// A new limit counts for a page that is already open.
+func TestBoxTakenAway(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, &detailCluster{})
+	admin, c := p.signIn("admin"), p.signIn("shop-viewer")
+	p.want(c, "GET", "/api/boxes/shop", "", 200)
+	p.want(admin, "PUT", "/api/users/shop-viewer", `{"role":"viewer","boxes":["billing"],"disabled":false}`, 204)
+	p.want(c, "GET", "/api/boxes/shop", "", 404)
+	p.want(c, "GET", "/api/boxes/billing", "", 200)
+}
+
+func TestBoxDetailClusterDown(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, &detailCluster{})
+	var e ErrorBody
+	got := p.want(p.signIn("viewer"), "GET", "/api/boxes/broken", "", 502)
+	if json.Unmarshal([]byte(got), &e) != nil || e.Error.Code != "cluster_unreachable" || strings.Contains(got, "10.1.2.3") {
+		t.Errorf("master down: %s", got)
+	}
+}
