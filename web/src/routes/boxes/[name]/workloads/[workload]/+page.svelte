@@ -5,6 +5,7 @@
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
 	import UsageCell from '#lib/UsageCell.svelte';
+	import UsageHistory from '#lib/UsageHistory.svelte';
 	import { getWorkload } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { instanceStatus, workloadStatus } from '#lib/status.ts';
@@ -47,6 +48,8 @@
 		<div><dt>RAM</dt><dd><UsageCell usage={w.memory} kind="memory" /></dd></div>
 		<div><dt>Image</dt><dd class="break-all">{w.image}</dd></div>
 	</dl>
+
+	<UsageHistory {box} workload={name} />
 
 	<Table
 		title="Instances"

@@ -309,9 +309,11 @@ export interface UsageHistory {
 /** Up to now, or between two times in the form of Date.toISOString. */
 export type UsageRange = { range: '1h' | '6h' | '24h' | '7d' } | { from: string; to: string };
 
-/** The past of a Box's workloads. The server checks the range. */
-export const getUsageHistory = (box: string, range: UsageRange, signal?: AbortSignal) =>
-	call<UsageHistory>('GET', `/api/boxes/${encodeURIComponent(box)}/usage?${new URLSearchParams({ ...range })}`, undefined, signal);
+/** The past of one workload, or of all in the Box without one. The server checks the range. */
+export function getUsageHistory(box: string, workload: string | undefined, range: UsageRange, signal?: AbortSignal) {
+	const of = workload === undefined ? '' : `/workloads/${encodeURIComponent(workload)}`;
+	return call<UsageHistory>('GET', `/api/boxes/${encodeURIComponent(box)}${of}/usage?${new URLSearchParams({ ...range })}`, undefined, signal);
+}
 
 /** What a revision did to one member of the Box. */
 export interface Change {

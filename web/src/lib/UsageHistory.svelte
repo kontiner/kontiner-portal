@@ -7,7 +7,10 @@
 	import { button, field } from './styles.ts';
 	import { formatBytes, formatUsedCores } from './units.ts';
 
-	let { box }: { box: string } = $props();
+	/** Of one workload, or of all in the Box without one. */
+	let { box, workload }: { box: string; workload?: string } = $props();
+	const of = $derived(`${box}/${workload ?? ''}`);
+	const suffix = $derived(workload === undefined ? ' of workloads' : '');
 
 	const presets = [
 		{ range: '1h', name: '1 hour', every: 30_000 },
@@ -22,16 +25,16 @@
 	let from = $state('');
 	let to = $state('');
 	/** The answer before the last change, shown until the next one comes. */
-	let before = $state.raw<{ box: string; data?: UsageHistory }>();
+	let before = $state.raw<{ of: string; data?: UsageHistory }>();
 
 	const history = $derived.by(() => {
-		const [ofBox, ofRange] = [box, range];
-		return new Polled((signal) => getUsageHistory(ofBox, ofRange, signal), preset?.every ?? 300_000);
+		const [ofBox, ofWorkload, ofRange] = [box, workload, range];
+		return new Polled((signal) => getUsageHistory(ofBox, ofWorkload, ofRange, signal), preset?.every ?? 300_000);
 	});
 	$effect(() => history.start());
 
 	function show(next: UsageRange) {
-		before = { box, data: shown };
+		before = { of, data: shown };
 		range = next;
 	}
 	function openCustom() {
@@ -46,7 +49,7 @@
 	}
 
 	const waiting = $derived(!history.data && !history.problem);
-	const shown = $derived(history.data ?? (waiting && before?.box === box ? before.data : undefined));
+	const shown = $derived(history.data ?? (waiting && before?.of === of ? before.data : undefined));
 	const h = $derived(shown);
 	const at = $derived((i: number) => new Date(h?.start ?? 0).getTime() + i * (h?.step ?? 0) * 1000);
 	const partial = $derived(!!h && h.cpu.partial.length + h.memory.partial.length > 0);
@@ -98,8 +101,8 @@
 	</p>
 {:else if h}
 	<div class={['grid gap-4 transition-opacity lg:grid-cols-2', waiting && 'opacity-50']} aria-busy={waiting}>
-		<UsageChart title="CPU cores of workloads" kind="cpu" series={h.cpu} {at} {clock} />
-		<UsageChart title="RAM of workloads" kind="memory" series={h.memory} {at} {clock} />
+		<UsageChart title="CPU cores{suffix}" kind="cpu" series={h.cpu} {at} {clock} />
+		<UsageChart title="RAM{suffix}" kind="memory" series={h.memory} {at} {clock} />
 	</div>
 	{#if h.averaged}
 		<p class="mt-2 text-sm text-stone-500 dark:text-stone-400">Each value is the average of {formatSpan(h.step)}.</p>
