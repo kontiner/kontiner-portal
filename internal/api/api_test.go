@@ -64,6 +64,9 @@ func (f fakeCluster) PatchWorkload(context.Context, string, string, any, sdk.Pat
 func (f fakeCluster) Exec(context.Context, string, []string, sdk.ExecOptions) (*sdk.ExecResult, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
+func (f fakeCluster) StartSession(context.Context, string, []string, sdk.SessionOptions) (*sdk.Session, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
 func (f fakeCluster) ListConfigs(context.Context) ([]sdk.ConfigSummary, error) { return nil, nil }
 func (f fakeCluster) GetConfig(context.Context, string, string) (*sdk.BoxConfig, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}

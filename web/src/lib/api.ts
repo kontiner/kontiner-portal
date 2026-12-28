@@ -431,6 +431,17 @@ export interface CommandResult {
 export const runCommand = (box: string, instance: string, command: string[], seconds: number, password: string) =>
 	call<CommandResult>('POST', `/api/boxes/${encodeURIComponent(box)}/instances/${encodeURIComponent(instance)}/command`, { command, seconds, password });
 
+/** What the server says about a terminal, besides its output. */
+export interface TerminalState {
+	open: boolean;
+	exitCode?: number;
+	code?: string;
+	message?: string;
+}
+
+export const terminalAddress = (box: string, instance: string) =>
+	`${location.origin.replace(/^http/, 'ws')}/api/boxes/${encodeURIComponent(box)}/instances/${encodeURIComponent(instance)}/terminal`;
+
 /** Deletes one instance; Kontiner puts a new one in its place. The operation is '' when a change in progress does it. */
 export const deleteInstance = (box: string, workload: string, id: string) =>
 	call<{ operation: string }>(

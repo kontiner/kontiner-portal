@@ -27,7 +27,8 @@ export default defineConfig({
 			}
 		})
 	],
-	// In development, the Go server answers /api.
-	server: { proxy: { '/api': 'http://127.0.0.1:8080' } },
+	// In development, the Go server answers /api. It compares the origin of a
+	// terminal with the host, so the host stays.
+	server: { proxy: { '/api': { target: 'http://127.0.0.1:8080', ws: true, changeOrigin: false } } },
 	test: { include: ['src/**/*.test.ts'] }
 });
