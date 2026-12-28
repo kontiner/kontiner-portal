@@ -1,4 +1,4 @@
-import type { Box, Instance, Workload } from './api.ts';
+import type { Box, Instance, Node, Workload } from './api.ts';
 
 export type Tone = 'good' | 'busy' | 'bad';
 
@@ -44,4 +44,20 @@ export function lastRunStatus(run: { phase: string }): Status {
 export function volumeStatus(v: { status: string }): Status {
 	const tones: Record<string, Tone> = { Ready: 'good', Missing: 'bad' };
 	return { label: v.status, tone: tones[v.status] ?? 'busy' };
+}
+
+/** Like `kt get nodes`: Ready or Not ready, then what else holds. */
+export function nodeStatus(
+	n: Pick<Node, 'ready' | 'fenced' | 'draining' | 'cordoned' | 'diskPressure'>
+): Status {
+	const more = [
+		n.fenced && 'fenced',
+		n.draining && 'draining',
+		n.cordoned && 'cordoned',
+		n.diskPressure && 'disk almost full'
+	].filter((x) => x !== false);
+	return {
+		label: [n.ready ? 'Ready' : 'Not ready', ...more].join(', '),
+		tone: !n.ready || n.diskPressure ? 'bad' : more.length ? 'busy' : 'good'
+	};
 }

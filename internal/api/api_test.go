@@ -15,6 +15,7 @@ import (
 )
 
 type fakeCluster struct {
+	nodes []sdk.Node
 	boxes []sdk.BoxSummary
 	err   error
 }
@@ -28,6 +29,7 @@ func (f fakeCluster) ListCronJobs(context.Context) ([]sdk.CronJob, error)  { ret
 func (f fakeCluster) ListServices(context.Context) ([]sdk.Service, error)  { return nil, f.err }
 func (f fakeCluster) ListIngresses(context.Context) ([]sdk.Ingress, error) { return nil, f.err }
 func (f fakeCluster) ListVolumes(context.Context) ([]sdk.Volume, error)    { return nil, f.err }
+func (f fakeCluster) ListNodes(context.Context) ([]sdk.Node, error)        { return f.nodes, f.err }
 func (f fakeCluster) GetBox(context.Context, string) (*sdk.Box, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }

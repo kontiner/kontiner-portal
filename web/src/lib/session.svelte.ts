@@ -3,6 +3,9 @@ import * as api from './api.ts';
 /** The signed-in user. undefined: not known yet; null: nobody. */
 export const session = $state<{ user: api.User | null | undefined }>({ user: undefined });
 
+/** Nodes run every Box's instances, so a user limited to some Boxes may not see them. */
+export const seesNodes = (u: api.User) => u.boxes === null;
+
 api.onSignedOut(() => (session.user = null));
 
 export async function load() {

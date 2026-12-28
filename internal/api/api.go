@@ -29,6 +29,7 @@ type Cluster interface {
 	ListServices(ctx context.Context) ([]sdk.Service, error)
 	ListIngresses(ctx context.Context) ([]sdk.Ingress, error)
 	ListVolumes(ctx context.Context) ([]sdk.Volume, error)
+	ListNodes(ctx context.Context) ([]sdk.Node, error)
 }
 
 // Config is what the handler needs.
@@ -48,6 +49,7 @@ const (
 	anyone    access = iota // no session needed
 	signedIn                // also before the first password is changed
 	viewers                 // every role
+	unlimited               // every role, but no user who is limited to some Boxes
 	operators               // operator and admin
 	admins
 )
@@ -71,6 +73,7 @@ func (s *server) routes() []route {
 		{"GET /api/boxes/{box}", viewers, s.getBox},
 		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
 		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},
+		{"GET /api/nodes", unlimited, s.listNodes},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},
 		{"PUT /api/users/{name}", admins, s.changeUser},

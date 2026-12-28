@@ -116,6 +116,29 @@ export interface WorkloadDetail extends Workload {
 	items: Instance[];
 }
 
+/** CPU in thousandths of a core, and memory in bytes. */
+export interface Resources {
+	cpuMillis: number;
+	memBytes: number;
+}
+
+export interface Node {
+	name: string;
+	arch: string;
+	/** It reported lately and is not fenced. */
+	ready: boolean;
+	cordoned: boolean;
+	draining: boolean;
+	fenced: boolean;
+	diskPressure: boolean;
+	/** Missing when it never reported. */
+	lastHeartbeat?: string;
+	/** What instances may reserve in all. */
+	allocatable: Resources;
+	freeDiskBytes: number;
+	agentVersion: string;
+}
+
 export type Role = 'viewer' | 'operator' | 'admin';
 
 export interface User {
@@ -241,6 +264,8 @@ export const getLogs = (box: string, instance: string, cursor: string, signal?: 
 		undefined,
 		signal
 	);
+export const listNodes = async (signal?: AbortSignal) =>
+	(await call<{ items: Node[] }>('GET', '/api/nodes', undefined, signal)).items;
 
 export async function listUsers(signal?: AbortSignal): Promise<Account[]> {
 	return (await call<{ items: Account[] }>('GET', '/api/users', undefined, signal)).items;
