@@ -145,14 +145,15 @@ func (p *portal) signIn(name string) *http.Client {
 // routeAccess is every route and who may call it. A new route must be added
 // here.
 var routeAccess = map[string][]string{
-	"POST /api/session":                         {"nobody", "new-admin", "viewer", "operator", "admin"},
-	"POST /api/session/refresh":                 {"nobody", "new-admin", "viewer", "operator", "admin"},
-	"GET /api/session":                          {"new-admin", "viewer", "operator", "admin"},
-	"DELETE /api/session":                       {"new-admin", "viewer", "operator", "admin"},
-	"POST /api/password":                        {"new-admin", "viewer", "operator", "admin"},
-	"GET /api/boxes":                            {"viewer", "operator", "admin"},
-	"GET /api/boxes/{box}":                      {"viewer", "operator", "admin"},
-	"GET /api/boxes/{box}/workloads/{workload}": {"viewer", "operator", "admin"},
+	"POST /api/session":                              {"nobody", "new-admin", "viewer", "operator", "admin"},
+	"POST /api/session/refresh":                      {"nobody", "new-admin", "viewer", "operator", "admin"},
+	"GET /api/session":                               {"new-admin", "viewer", "operator", "admin"},
+	"DELETE /api/session":                            {"new-admin", "viewer", "operator", "admin"},
+	"POST /api/password":                             {"new-admin", "viewer", "operator", "admin"},
+	"GET /api/boxes":                                 {"viewer", "operator", "admin"},
+	"GET /api/boxes/{box}":                           {"viewer", "operator", "admin"},
+	"GET /api/boxes/{box}/workloads/{workload}":      {"viewer", "operator", "admin"},
+	"GET /api/boxes/{box}/instances/{instance}/logs": {"viewer", "operator", "admin"},
 
 	"GET /api/nodes":                  {"viewer", "operator", "admin"}, // see also TestNodes
 	"GET /api/users":                  {"admin"},

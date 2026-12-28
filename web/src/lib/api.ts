@@ -92,6 +92,22 @@ export interface Instance {
 	reason: string;
 }
 
+export interface LogLine {
+	/** Missing for a line in an unknown form. */
+	time?: string;
+	/** stdout, stderr, or event for Kontiner's own notes. */
+	stream: string;
+	text: string;
+}
+
+export interface LogPage {
+	lines: LogLine[];
+	/** Give it back to get only the lines after these. */
+	cursor: string;
+	/** Lines before these were left out. */
+	gap: boolean;
+}
+
 export interface WorkloadDetail extends Workload {
 	box: string;
 	/** The Box's revision. */
@@ -241,6 +257,13 @@ export const getWorkload = (box: string, name: string, signal?: AbortSignal) =>
 		signal
 	);
 
+export const getLogs = (box: string, instance: string, cursor: string, signal?: AbortSignal) =>
+	call<LogPage>(
+		'GET',
+		`/api/boxes/${encodeURIComponent(box)}/instances/${encodeURIComponent(instance)}/logs?${new URLSearchParams({ cursor })}`,
+		undefined,
+		signal
+	);
 export const listNodes = async (signal?: AbortSignal) =>
 	(await call<{ items: Node[] }>('GET', '/api/nodes', undefined, signal)).items;
 

@@ -24,6 +24,7 @@ import (
 type Cluster interface {
 	ListBoxes(ctx context.Context) ([]sdk.BoxSummary, error)
 	GetBox(ctx context.Context, name string) (*sdk.Box, error)
+	Logs(ctx context.Context, o sdk.LogOptions) (*sdk.Logs, error)
 	ListCronJobs(ctx context.Context) ([]sdk.CronJob, error)
 	ListServices(ctx context.Context) ([]sdk.Service, error)
 	ListIngresses(ctx context.Context) ([]sdk.Ingress, error)
@@ -71,6 +72,7 @@ func (s *server) routes() []route {
 		{"GET /api/boxes", viewers, s.listBoxes},
 		{"GET /api/boxes/{box}", viewers, s.getBox},
 		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
+		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},
 		{"GET /api/nodes", unlimited, s.listNodes},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},
