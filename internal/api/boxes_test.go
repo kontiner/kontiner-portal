@@ -26,7 +26,10 @@ func (c *detailCluster) GetBox(_ context.Context, name string) (*sdk.Box, error)
 	at := time.Date(2026, 12, 28, 1, 2, 3, 0, time.UTC)
 	switch name {
 	case "shop":
-		web := []sdk.Instance{{ID: "a", Ready: true, IP: "10.9.8.7"}, {ID: "b", Reason: "crashed"}, {ID: "old", Ready: true, Stopping: true}}
+		web := []sdk.Instance{
+			{ID: "a", Node: "w1", Phase: "Running", Revision: 4, Ready: true, IP: "10.9.8.7"},
+			{ID: "b", Node: "w2", Phase: "Failed", Revision: 4, Reason: "exit code 1"},
+			{ID: "old", Node: "w2", Phase: "Running", Revision: 3, Ready: true, Stopping: true}}
 		return &sdk.Box{Name: "shop", Revision: 4, LastSucceededRevision: 3, LastOperationPhase: "Failed", Updated: at, Instances: web,
 			Workloads: []sdk.Workload{
 				{Box: "shop", Name: "web", Image: "registry.example/web:2", Replicas: 2, Instances: web, Env: []sdk.EnvVar{{Name: "DB_PASSWORD", Value: "dummy-Passw0rd"}}},
@@ -64,6 +67,30 @@ func TestEmptyBox(t *testing.T) {
 	}
 }
 
+func TestWorkloadForEveryRole(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, &detailCluster{})
+	want := `{"name":"web","image":"registry.example/web:2","replicas":2,"instances":2,"ready":1,"box":"shop","revision":4,"items":[` +
+		`{"id":"a","node":"w1","phase":"Running","ready":true,"stopping":false,"revision":4,"reason":""},` +
+		`{"id":"b","node":"w2","phase":"Failed","ready":false,"stopping":false,"revision":4,"reason":"exit code 1"},` +
+		`{"id":"old","node":"w2","phase":"Running","ready":true,"stopping":true,"revision":3,"reason":""}]}`
+	for _, who := range []string{"viewer", "operator", "admin", "shop-viewer", "shop-operator"} {
+		c := p.signIn(who)
+		if got := strings.TrimSpace(p.want(c, "GET", "/api/boxes/shop/workloads/web", "", 200)); got != want {
+			t.Errorf("%s: %s\nwant %s", who, got, want)
+		}
+	}
+	p.want(p.browser(), "GET", "/api/boxes/shop/workloads/web", "", 401)
+	p.want(p.signIn("new-admin"), "GET", "/api/boxes/shop/workloads/web", "", 403)
+
+	c := p.signIn("viewer")
+	if got := p.want(c, "GET", "/api/boxes/shop/workloads/off", "", 200); !strings.Contains(got, `"items":[]`) {
+		t.Errorf("no instances: %s", got)
+	}
+	p.want(c, "GET", "/api/boxes/shop/workloads/ghost", "", 404)
+	p.want(c, "GET", "/api/boxes/billing/workloads/web", "", 404) // another Box's
+}
+
 // Asking directly for a Box outside the limit tells nothing: the answer is
 // the one for a Box that does not exist, and the cluster is not asked.
 func TestBoxOutsideTheLimit(t *testing.T) {
@@ -83,6 +110,9 @@ func TestBoxOutsideTheLimit(t *testing.T) {
 			if got := p.want(c, "GET", "/api/boxes/"+box, "", 404); got != missing {
 				t.Errorf("%s, %s: %s\nwant %s", who, box, got, missing)
 			}
+			if got := p.want(c, "GET", "/api/boxes/"+box+"/workloads/web", "", 404); got != missing {
+				t.Errorf("%s, a workload of %s: %s\nwant %s", who, box, got, missing)
+			}
 		}
 	}
 	if len(cluster.asked) != 0 {
@@ -96,8 +126,10 @@ func TestBoxTakenAway(t *testing.T) {
 	p := newPortal(t, &detailCluster{})
 	admin, c := p.signIn("admin"), p.signIn("shop-viewer")
 	p.want(c, "GET", "/api/boxes/shop", "", 200)
+	p.want(c, "GET", "/api/boxes/shop/workloads/web", "", 200)
 	p.want(admin, "PUT", "/api/users/shop-viewer", `{"role":"viewer","boxes":["billing"],"disabled":false}`, 204)
 	p.want(c, "GET", "/api/boxes/shop", "", 404)
+	p.want(c, "GET", "/api/boxes/shop/workloads/web", "", 404)
 	p.want(c, "GET", "/api/boxes/billing", "", 200)
 }
 

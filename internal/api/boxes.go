@@ -59,21 +59,31 @@ type Workload struct {
 	Ready     int    `json:"ready"`
 }
 
-func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
+// box returns the Box that the path names, or answers the request and
+// returns nil.
+func (s *server) box(w http.ResponseWriter, r *http.Request, u auth.User) *sdk.Box {
 	name := r.PathValue("box")
 	// A Box that the user may not see is answered like one that does not
 	// exist, before the cluster is asked, so the answer tells nothing.
 	if !auth.ValidBox(name) || !u.MayUseBox(name) {
 		noBox(w)
-		return
+		return nil
 	}
 	b, err := s.Cluster.GetBox(r.Context(), name)
 	if errors.Is(err, sdk.ErrNotFound) {
 		noBox(w)
-		return
+		return nil
 	}
 	if err != nil {
 		clusterError(w, r, err)
+		return nil
+	}
+	return b
+}
+
+func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b := s.box(w, r, u)
+	if b == nil {
 		return
 	}
 	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads))}
@@ -81,11 +91,56 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 		LastOperationPhase: b.LastOperationPhase, UpdatedAt: b.Updated}
 	out.Instances, out.Ready = count(b.Instances)
 	for _, wl := range b.Workloads {
-		x := Workload{Name: wl.Name, Image: wl.Image, Replicas: wl.Replicas}
-		x.Instances, x.Ready = count(wl.Instances)
-		out.Workloads = append(out.Workloads, x)
+		out.Workloads = append(out.Workloads, workload(wl))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func workload(wl sdk.Workload) Workload {
+	x := Workload{Name: wl.Name, Image: wl.Image, Replicas: wl.Replicas}
+	x.Instances, x.Ready = count(wl.Instances)
+	return x
+}
+
+// WorkloadDetail is the answer of GET /api/boxes/{box}/workloads/{workload}.
+type WorkloadDetail struct {
+	Workload
+	Box string `json:"box"`
+	// Revision is the Box's; an instance of an older one is being replaced.
+	Revision int64 `json:"revision"`
+	// Items has every instance, also those being stopped.
+	Items []Instance `json:"items"`
+}
+
+// Instance is one row of a workload's instances.
+type Instance struct {
+	ID       string `json:"id"`
+	Node     string `json:"node"`
+	Phase    string `json:"phase"`
+	Ready    bool   `json:"ready"`
+	Stopping bool   `json:"stopping"`
+	Revision int64  `json:"revision"`
+	Reason   string `json:"reason"` // what the worker last reported, or ""
+}
+
+func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User) {
+	b := s.box(w, r, u)
+	if b == nil {
+		return
+	}
+	for _, wl := range b.Workloads {
+		if wl.Name != r.PathValue("workload") {
+			continue
+		}
+		out := WorkloadDetail{Workload: workload(wl), Box: b.Name, Revision: b.Revision, Items: make([]Instance, 0, len(wl.Instances))}
+		for _, in := range wl.Instances {
+			out.Items = append(out.Items, Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
+				Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason})
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	writeError(w, http.StatusNotFound, "not_found", "This Box has no such workload.")
 }
 
 func noBox(w http.ResponseWriter) {
