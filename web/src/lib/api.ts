@@ -11,34 +11,102 @@ export interface Box {
 	updatedAt: string;
 }
 
+export interface User {
+	name: string;
+	role: 'viewer' | 'operator' | 'admin';
+	/** null: every Box. */
+	boxes: string[] | null;
+	mustChangePassword: boolean;
+}
+
 /** An answer from the portal that is not a success, or no answer at all. */
 export class ApiError extends Error {
-	constructor(
-		readonly code: string,
-		message: string
-	) {
+	readonly code: string;
+
+	constructor(code: string, message: string) {
 		super(message);
+		this.code = code;
 	}
 }
 
-async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
+let signedOut = () => {};
+
+/** Sets what to do when the session has ended. */
+export function onSignedOut(f: () => void) {
+	signedOut = f;
+}
+
+async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
 	let res: Response;
 	try {
-		res = await fetch(path, { signal, headers: { Accept: 'application/json' } });
+		res = await fetch(path, {
+			method,
+			signal,
+			headers: {
+				Accept: 'application/json',
+				...(body === undefined ? {} : { 'Content-Type': 'application/json' })
+			},
+			body: body === undefined ? undefined : JSON.stringify(body)
+		});
 	} catch (err) {
 		if (signal?.aborted) throw err;
 		throw new ApiError('portal_unreachable', 'The portal does not answer.');
 	}
-	const body = await res.json().catch(() => null);
-	if (!res.ok || body === null) {
+	if (res.status === 204) return undefined as T;
+	const answer = await res.json().catch(() => null);
+	if (!res.ok || answer === null) {
 		throw new ApiError(
-			body?.error?.code ?? 'unknown',
-			body?.error?.message ?? `The portal answered with status ${res.status}.`
+			answer?.error?.code ?? 'unknown',
+			answer?.error?.message ?? `The portal answered with status ${res.status}.`
 		);
 	}
-	return body as T;
+	return answer as T;
 }
 
+let refreshing: Promise<User> | undefined;
+
+/** Gets a new access token; calls at the same moment share one request. */
+function refresh(): Promise<User> {
+	refreshing ??= send<User>('POST', '/api/session/refresh').finally(() => (refreshing = undefined));
+	return refreshing;
+}
+
+const noSession = (err: unknown) => err instanceof ApiError && err.code === 'no_session';
+
+/** Like send, and once more with a new access token when it has expired. */
+async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+	try {
+		return await send<T>(method, path, body, signal);
+	} catch (err) {
+		if (!noSession(err)) throw err;
+	}
+	try {
+		await refresh();
+		return await send<T>(method, path, body, signal);
+	} catch (err) {
+		if (noSession(err)) signedOut();
+		throw err;
+	}
+}
+
+/** The signed-in user, or null. */
+export async function getSession(): Promise<User | null> {
+	try {
+		return await call<User>('GET', '/api/session');
+	} catch (err) {
+		if (noSession(err)) return null;
+		throw err;
+	}
+}
+
+export const signIn = (name: string, password: string) =>
+	send<User>('POST', '/api/session', { name, password });
+
+export const signOut = () => call<void>('DELETE', '/api/session');
+
+export const changePassword = (current: string, next: string) =>
+	call<User>('POST', '/api/password', { current, new: next });
+
 export async function listBoxes(signal?: AbortSignal): Promise<Box[]> {
-	return (await getJSON<{ items: Box[] }>('/api/boxes', signal)).items;
+	return (await call<{ items: Box[] }>('GET', '/api/boxes', undefined, signal)).items;
 }
