@@ -478,6 +478,76 @@ export const cordonNode = (node: string) => call<void>('POST', `/api/nodes/${enc
 export const uncordonNode = (node: string, endDrain: boolean) =>
 	call<void>('POST', `/api/nodes/${encodeURIComponent(node)}/uncordon`, { endDrain });
 
+/** What a drain does to an instance. */
+export interface DrainInstance {
+	id: string;
+	node: string;
+	outcome: 'moves' | 'stays' | 'stops' | 'finishes';
+	reason?: string;
+}
+
+export interface DrainWorkload {
+	box: string;
+	/** Or the CronJob. */
+	workload: string;
+	cronJob?: boolean;
+	replicas: number;
+	instances: DrainInstance[];
+	/** The nodes that the replacements are expected on. */
+	targets?: string[];
+	/** Ready on all nodes: now, at the lowest point, and in the end. */
+	ready: number;
+	minReady: number;
+	readyAfter: number;
+	downtime: boolean;
+	reason?: string;
+}
+
+interface Amount {
+	cpuMillis: number;
+	memBytes: number;
+}
+
+export interface DrainTarget {
+	name: string;
+	/** Why it takes no new instances. */
+	unavailable?: string;
+	allocatable: Amount;
+	allocated: Amount;
+	allocatedAfter: Amount;
+}
+
+export interface DrainPreview {
+	node: string;
+	/** Stands for this outcome. */
+	version: string;
+	draining: boolean;
+	/** Boxes that are changing now. */
+	busy?: string[];
+	workloads: DrainWorkload[];
+	nodes: DrainTarget[];
+	warnings?: string[];
+}
+
+export interface DrainStatus {
+	draining: boolean;
+	/** Only blocked instances are left. */
+	done: boolean;
+	remaining: { instance: string; box: string; workload: string; blocked?: string }[];
+	/** Boxes with an instance left that nothing moves any more. */
+	stopped: string[];
+}
+
+const drainOf = (node: string) => `/api/nodes/${encodeURIComponent(node)}/drain`;
+
+export const previewDrain = (node: string) => call<DrainPreview>('GET', `${drainOf(node)}/preview`);
+
+export const getDrain = (node: string, signal?: AbortSignal) => call<DrainStatus>('GET', drainOf(node), undefined, signal);
+
+/** Drains a node, if that still does what the preview with this version showed. */
+export const drainNode = (node: string, version: string, password: string) =>
+	call<{ operations: { box: string; operation: string }[] }>('POST', drainOf(node), { version, password });
+
 export const signOut = () => call<void>('DELETE', '/api/session');
 
 export const changePassword = (current: string, next: string) =>

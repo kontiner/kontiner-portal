@@ -51,6 +51,9 @@ type Cluster interface {
 	DeleteBox(ctx context.Context, box string, o sdk.ActionOptions) (*sdk.Result, error)
 	CordonNode(ctx context.Context, node string) (*sdk.Node, error)
 	UncordonNode(ctx context.Context, node string) (*sdk.Node, error)
+	PreviewDrain(ctx context.Context, node string) (*sdk.DrainPreview, error)
+	DrainNode(ctx context.Context, node string, o sdk.DrainOptions) (*sdk.DrainStatus, error)
+	GetDrain(ctx context.Context, node string) (*sdk.DrainStatus, error)
 	Rollback(ctx context.Context, box string, toRevision int64, o sdk.ActionOptions) (*sdk.Result, error)
 	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
 }
@@ -134,6 +137,9 @@ func (s *server) routes() []route {
 		{"GET /api/nodes/{node}/usage", unlimited, s.nodeUsage},
 		{"POST /api/nodes/{node}/cordon", admins, s.cordon},
 		{"POST /api/nodes/{node}/uncordon", admins, s.uncordon},
+		{"GET /api/nodes/{node}/drain", admins, s.drainStatus},
+		{"GET /api/nodes/{node}/drain/preview", admins, s.previewDrain},
+		{"POST /api/nodes/{node}/drain", admins, s.drain},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},
 		{"PUT /api/users/{name}", admins, s.changeUser},

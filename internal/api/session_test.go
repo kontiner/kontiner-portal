@@ -184,16 +184,19 @@ var routeAccess = map[string][]string{
 
 	"GET /api/boxes/{box}/instances/{instance}/usage": {"viewer", "operator", "admin"},
 	"GET /api/boxes/{box}/volumes/{volume}/usage":     {"viewer", "operator", "admin"},
-	"GET /api/nodes":                  {"viewer", "operator", "admin"}, // see also TestNodes
-	"GET /api/nodes/{node}/usage":     {"viewer", "operator", "admin"}, // see also TestUsageOfANode
-	"POST /api/nodes/{node}/cordon":   {"admin"},
-	"POST /api/nodes/{node}/uncordon": {"admin"},
-	"GET /api/users":                  {"admin"},
-	"POST /api/users":                 {"admin"},
-	"PUT /api/users/{name}":           {"admin"},
-	"DELETE /api/users/{name}":        {"admin"},
-	"POST /api/users/{name}/password": {"admin"},
-	"GET /api/activity":               {"admin"},
+	"GET /api/nodes":                      {"viewer", "operator", "admin"}, // see also TestNodes
+	"GET /api/nodes/{node}/usage":         {"viewer", "operator", "admin"}, // see also TestUsageOfANode
+	"POST /api/nodes/{node}/cordon":       {"admin"},
+	"POST /api/nodes/{node}/uncordon":     {"admin"},
+	"GET /api/nodes/{node}/drain":         {"admin"},
+	"GET /api/nodes/{node}/drain/preview": {"admin"},
+	"POST /api/nodes/{node}/drain":        {"admin"},
+	"GET /api/users":                      {"admin"},
+	"POST /api/users":                     {"admin"},
+	"PUT /api/users/{name}":               {"admin"},
+	"DELETE /api/users/{name}":            {"admin"},
+	"POST /api/users/{name}/password":     {"admin"},
+	"GET /api/activity":                   {"admin"},
 }
 
 var pathParam = regexp.MustCompile(`\{[a-z]+\}`)
