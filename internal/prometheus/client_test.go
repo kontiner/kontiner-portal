@@ -139,6 +139,24 @@ func TestQueryKeepsToTheInstance(t *testing.T) {
 	}
 }
 
+func TestQueryKeepsToTheNode(t *testing.T) {
+	t.Parallel()
+	const bad = `a"} or up{x="`
+	if q := nodeQuery(bad, hour); strings.Count(q, `up{x=`) != strings.Count(q, `worker="a\"} or up{x=\""`) {
+		t.Errorf("the node is not quoted: %s", q)
+	}
+	for r, averages := range map[Range]int{hour: 0, {Step: time.Hour}: 2} {
+		q := nodeQuery("w1", r)
+		if strings.Count(q, `{job="kontiner",worker="w1"}`) != 2 || strings.Count(q, "{") != 2 || strings.Count(q, "avg_over_time(") != averages {
+			t.Error(q)
+		}
+		cpu, memory, _ := strings.Cut(q, " or ")
+		if !strings.Contains(cpu, "host_cpu_used_cores{") || !strings.Contains(cpu, `"cpu"`) || !strings.Contains(memory, "host_memory_used_bytes{") || !strings.Contains(memory, `"memory"`) {
+			t.Errorf("mixed up: %s", q)
+		}
+	}
+}
+
 func TestAddress(t *testing.T) {
 	t.Parallel()
 	for address, ok := range map[string]bool{

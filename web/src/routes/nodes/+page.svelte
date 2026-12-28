@@ -46,7 +46,7 @@
 			items={nodes.data}
 		>
 			{#snippet row(n)}
-				<th scope="row">{n.name}<small>{n.arch}</small></th>
+				<th scope="row"><a href="/nodes/{n.name}" class="hover:underline">{n.name}</a><small>{n.arch}</small></th>
 				<td><StatusDot status={nodeStatus(n)} /></td>
 				<td class="whitespace-nowrap">{n.lastHeartbeat ? formatAgo(n.lastHeartbeat, nodes.now) : 'never'}</td>
 				<td class="text-right tabular-nums"><NodeUsageCell usage={n.cpu} kind="cpu" /></td>

@@ -430,3 +430,64 @@ func TestUsageOfAnInstance(t *testing.T) {
 		t.Error("on without Prometheus")
 	}
 }
+
+func TestUsageOfANode(t *testing.T) {
+	t.Parallel()
+	prom := &fakeProm{status: 200, body: somePoints}
+	srv := httptest.NewServer(prom)
+	defer srv.Close()
+	p := withHistory(t, fakeCluster{nodes: []sdk.Node{{Name: "w1"}, {Name: "w2"}}}, srv.URL)
+	const path = "/api/nodes/w1/usage"
+	c := p.signIn("viewer")
+	for i, query := range []string{"", "?range=7d&node=w2", "?range=6h"} {
+		if h := usageOf(t, p.want(c, "GET", path+query, "", 200)); !h.On || known(h.CPU) != 1 {
+			t.Errorf("%s: %+v", query, h)
+		}
+		if asked := prom.asked(); len(asked) != i+1 || !strings.Contains(asked[i], `worker="w1"`) || strings.Contains(asked[i], "w2") {
+			t.Errorf("%s asked %v", query, asked)
+		}
+	}
+
+	// Refused before Prometheus is asked. A user with a limit learns nothing
+	// about any node, not even whether it exists.
+	before := len(prom.asked())
+	p.want(p.browser(), "GET", path, "", 401)
+	for _, who := range []string{"shop-viewer", "shop-operator", "no-boxes"} {
+		limited := p.signIn(who)
+		for _, query := range []string{"", "?range=7d", "?range=1y"} {
+			if real, none := p.want(limited, "GET", path+query, "", 403), p.want(limited, "GET", "/api/nodes/ghost/usage"+query, "", 403); real != none {
+				t.Errorf("%s: %s and %s", who, real, none)
+			}
+		}
+	}
+	for _, name := range []string{"ghost", "W1", "%22%7D", ".%2B"} {
+		p.want(c, "GET", "/api/nodes/"+name+"/usage", "", 404)
+	}
+	for _, bad := range []string{"range=1y", "from=2026-12-01T00:00:00Z&to=2026-12-16T00:00:01Z", "from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z"} {
+		p.want(c, "GET", path+"?"+bad, "", 400)
+	}
+	// Limited to some Boxes in the middle of a session.
+	if err := p.cfg.Auth.ChangeUser(t.Context(), "viewer", auth.Access{Role: auth.Viewer, Boxes: []string{"shop"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if res, body := p.do(c, "GET", path, ""); res.StatusCode == 200 || strings.Contains(body, "0.5") {
+		t.Errorf("after the change: %d %s", res.StatusCode, body)
+	}
+	if n := len(prom.asked()); n != before {
+		t.Errorf("Prometheus was asked %d times", n-before)
+	}
+
+	c = p.signIn("operator")
+	prom.set(200, noPoints)
+	if h := usageOf(t, p.want(c, "GET", path, "", 200)); !h.On || len(h.CPU.Values) != 121 || known(h.CPU)+known(h.Memory) != 0 {
+		t.Errorf("no data: %+v", h)
+	}
+	srv.Close()
+	if body := p.want(c, "GET", path, "", 502); !strings.Contains(body, `"history_unavailable"`) || strings.Contains(body, srv.URL) {
+		t.Errorf("down: %s", body)
+	}
+	p.want(c, "GET", "/api/nodes", "", 200)
+	if h := usageOf(t, newOff(t, p).want(c, "GET", path, "", 200)); h.On {
+		t.Error("on without Prometheus")
+	}
+}

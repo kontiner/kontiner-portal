@@ -1,5 +1,6 @@
-// Package prometheus reads what a Box used in the past from the Prometheus that
-// kt setup monitoring installs. What is used now comes from the master.
+// Package prometheus reads what a Box or a node used in the past from the
+// Prometheus that kt setup monitoring installs. What is used now comes from the
+// master.
 package prometheus
 
 import (
@@ -21,7 +22,7 @@ const (
 	maxAnswer = 4 << 20
 )
 
-// Client asks for the usage of one Box at a time. The queries are
+// Client asks for the usage of one Box or node at a time. The queries are
 // made here, never from what a browser sends.
 type Client struct {
 	query  string // the URL of its range queries
@@ -101,6 +102,12 @@ func (p *Client) Usage(ctx context.Context, box, workload string, r Range) (cpu,
 // There is no value for the time that it did not run or did not report.
 func (p *Client) Instance(ctx context.Context, box, id string, r Range) (cpu, memory Series, err error) {
 	return p.ask(ctx, instanceQuery(box, id, r), r)
+}
+
+// Node returns the same of a node's whole host, with what runs beside Kontiner.
+// There is no value for the time that its worker did not report.
+func (p *Client) Node(ctx context.Context, name string, r Range) (cpu, memory Series, err error) {
+	return p.ask(ctx, nodeQuery(name, r), r)
 }
 
 // ask runs a query for series that have the label what, see usageQuery.
@@ -208,6 +215,13 @@ func instanceQuery(box, id string, r Range) string {
 		parts = append(parts, label(over(r, "avg_over_time", `max(`+m.metric+`{`+of+`} and on (instance_id) `+reporting(of)+`)`), m.what))
 	}
 	return strings.Join(parts, " or ")
+}
+
+// nodeQuery needs no heartbeats: the master leaves out a worker that is silent.
+func nodeQuery(name string, r Range) string {
+	of := job + `,worker=` + strconv.Quote(name)
+	return label(over(r, "avg_over_time", `max(kontiner_worker_host_cpu_used_cores{`+of+`})`), "cpu") + " or " +
+		label(over(r, "avg_over_time", `max(kontiner_worker_host_memory_used_bytes{`+of+`})`), "memory")
 }
 
 // job selects only what the master itself reports: an application that
