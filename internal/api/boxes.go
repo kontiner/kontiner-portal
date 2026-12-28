@@ -237,6 +237,12 @@ type Instance struct {
 	Stopping bool   `json:"stopping"`
 	Revision int64  `json:"revision"`
 	Reason   string `json:"reason"` // what the worker last reported, or ""
+	// CPUCores and MemoryBytes are left out when they are not known; 0
+	// means that the instance uses nothing. ReportedAt is left out when it
+	// was never reported, or the master is too old to say.
+	CPUCores    *float64  `json:"cpuCores,omitempty"`
+	MemoryBytes *uint64   `json:"memoryBytes,omitempty"`
+	ReportedAt  time.Time `json:"reportedAt,omitzero"`
 }
 
 func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -250,8 +256,12 @@ func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User
 		}
 		out := WorkloadDetail{Workload: workload(wl), Box: b.Name, Revision: b.Revision, Items: make([]Instance, 0, len(wl.Instances))}
 		for _, in := range wl.Instances {
-			out.Items = append(out.Items, Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
-				Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason})
+			x := Instance{ID: in.ID, Node: in.Node, Phase: in.Phase, Ready: in.Ready,
+				Stopping: in.Stopping, Revision: in.Revision, Reason: in.Reason}
+			if u := in.Usage; u != nil {
+				x.CPUCores, x.MemoryBytes, x.ReportedAt = u.CPUCores, u.MemoryBytes, u.ReportedAt
+			}
+			out.Items = append(out.Items, x)
 		}
 		writeJSON(w, http.StatusOK, out)
 		return

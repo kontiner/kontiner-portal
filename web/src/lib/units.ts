@@ -11,5 +11,11 @@ export function formatBytes(bytes: number): string {
 	return `${short(bytes)} ${units[i]}`;
 }
 
+/** What an instance uses, with two decimals as 0.01 of a core matters. */
+export function formatUsedCores(cores: number): string {
+	if (cores > 0 && cores < 0.01) return '<0.01';
+	return String(Math.round(cores * 100) / 100);
+}
+
 /** Thousandths of a core as cores. */
 export const formatCores = (millis: number) => String(millis / 1000);

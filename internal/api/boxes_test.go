@@ -29,8 +29,9 @@ func (c *detailCluster) GetBox(_ context.Context, name string) (*sdk.Box, error)
 	switch name {
 	case "shop":
 		web := []sdk.Instance{
-			{ID: "a", Node: "w1", Phase: "Running", Revision: 4, Ready: true, IP: "10.9.8.7"},
-			{ID: "b", Node: "w2", Phase: "Failed", Revision: 4, Reason: "exit code 1"},
+			{ID: "a", Node: "w1", Phase: "Running", Revision: 4, Ready: true, IP: "10.9.8.7", Usage: &sdk.InstanceUsage{CPUCores: new(0.25), MemoryBytes: new(uint64(64 << 20)), ReportedAt: at}},
+			{ID: "b", Node: "w2", Phase: "Failed", Revision: 4, Reason: "exit code 1", Usage: &sdk.InstanceUsage{ReportedAt: at}}, // old, or ended
+			{ID: "idle", Node: "w2", Phase: "Running", Revision: 4, Ready: true, Stopping: true, Usage: &sdk.InstanceUsage{CPUCores: new(0.0), MemoryBytes: new(uint64(0)), ReportedAt: at}},
 			{ID: "old", Node: "w2", Phase: "Running", Revision: 3, Ready: true, Stopping: true}}
 		return &sdk.Box{Name: "shop", Revision: 4, LastSucceededRevision: 3, LastOperationPhase: "Failed", Updated: at, Instances: web,
 			Workloads: []sdk.Workload{
@@ -118,8 +119,9 @@ func TestWorkloadForEveryRole(t *testing.T) {
 	t.Parallel()
 	p := newPortal(t, &detailCluster{})
 	want := `{"name":"web","image":"registry.example/web:2","replicas":2,"instances":2,"ready":1,"box":"shop","revision":4,"items":[` +
-		`{"id":"a","node":"w1","phase":"Running","ready":true,"stopping":false,"revision":4,"reason":""},` +
-		`{"id":"b","node":"w2","phase":"Failed","ready":false,"stopping":false,"revision":4,"reason":"exit code 1"},` +
+		`{"id":"a","node":"w1","phase":"Running","ready":true,"stopping":false,"revision":4,"reason":"","cpuCores":0.25,"memoryBytes":67108864,"reportedAt":"2026-12-28T01:02:03Z"},` +
+		`{"id":"b","node":"w2","phase":"Failed","ready":false,"stopping":false,"revision":4,"reason":"exit code 1","reportedAt":"2026-12-28T01:02:03Z"},` +
+		`{"id":"idle","node":"w2","phase":"Running","ready":true,"stopping":true,"revision":4,"reason":"","cpuCores":0,"memoryBytes":0,"reportedAt":"2026-12-28T01:02:03Z"},` +
 		`{"id":"old","node":"w2","phase":"Running","ready":true,"stopping":true,"revision":3,"reason":""}]}`
 	for _, who := range []string{"viewer", "operator", "admin", "shop-viewer", "shop-operator"} {
 		c := p.signIn(who)

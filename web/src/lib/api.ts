@@ -90,6 +90,11 @@ export interface Instance {
 	revision: number;
 	/** What the worker last reported, or ''. */
 	reason: string;
+	/** Missing when not known; 0 means that it uses nothing. */
+	cpuCores?: number;
+	memoryBytes?: number;
+	/** Missing before the first report, and from an older master. */
+	reportedAt?: string;
 }
 
 export interface LogLine {
