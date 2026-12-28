@@ -28,7 +28,9 @@
 
 	const history = $derived.by(() => {
 		const [asked, during] = [path, range];
-		return new Polled((signal) => getUsageHistory(asked, during, signal), preset?.every ?? 300_000);
+		const every = preset?.every ?? 300_000;
+		const polled: Polled<UsageHistory> = new Polled((signal) => getUsageHistory(asked, during, signal), () => (polled.data?.looking ? 30_000 : every));
+		return polled;
 	});
 	$effect(() => history.start());
 
@@ -106,7 +108,11 @@
 <Problem problem={history.problem} loadedAt={h && history.loadedAt} />
 {#if h && !h.on}
 	<p class="text-sm text-stone-500 dark:text-stone-400">
-		Usage history is off. It needs Prometheus: run <code>kt setup monitoring</code>, then start the portal with <code>--prometheus URL</code>.
+		{#if h.looking}
+			Usage history is off: the portal does not reach the cluster's Prometheus. Run <code>kt setup monitoring --share-prometheus BOX</code> with the portal's own Box. The portal then finds it within a minute, without a restart.
+		{:else}
+			Usage history is off. It needs Prometheus: run <code>kt setup monitoring</code>, then start the portal with <code>--prometheus URL</code>.
+		{/if}
 	</p>
 {:else if h}
 	<div class={['grid gap-4 transition-opacity lg:grid-cols-2', waiting && 'opacity-50']} aria-busy={waiting}>

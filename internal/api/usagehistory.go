@@ -57,6 +57,9 @@ func usageRange(q url.Values, now time.Time) (r prometheus.Range, problem string
 type UsageHistory struct {
 	// On is false when the portal has no Prometheus. The rest is then empty.
 	On bool `json:"on"`
+	// Looking says that the portal looks for the one of the cluster and turns
+	// this on by itself.
+	Looking bool `json:"looking,omitempty"`
 	// Start is the time of the first value; the others follow every Step
 	// seconds.
 	Start time.Time `json:"start,omitzero"`
@@ -81,7 +84,7 @@ type UsageSeries struct {
 func (s *server) boxUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if b := s.box(w, r, u); b != nil {
 		s.usageHistory(w, r, func(at prometheus.Range) (prometheus.Usage, error) {
-			return s.History.Usage(r.Context(), b.Name, "", at)
+			return s.History.Client().Usage(r.Context(), b.Name, "", at)
 		})
 	}
 }
@@ -89,7 +92,7 @@ func (s *server) boxUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
 func (s *server) workloadUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if b, wl := s.workload(w, r, u); wl != nil {
 		s.usageHistory(w, r, func(at prometheus.Range) (prometheus.Usage, error) {
-			return s.History.Usage(r.Context(), b.Name, wl.Name, at)
+			return s.History.Client().Usage(r.Context(), b.Name, wl.Name, at)
 		})
 	}
 }
@@ -97,7 +100,7 @@ func (s *server) workloadUsage(w http.ResponseWriter, r *http.Request, u auth.Us
 func (s *server) instanceUsage(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if b, in := s.instance(w, r, u); in != nil {
 		s.usageHistory(w, r, func(at prometheus.Range) (prometheus.Usage, error) {
-			return s.History.Instance(r.Context(), b.Name, in.ID, at)
+			return s.History.Client().Instance(r.Context(), b.Name, in.ID, at)
 		})
 	}
 }
@@ -114,7 +117,7 @@ func (s *server) nodeUsage(w http.ResponseWriter, r *http.Request, _ auth.User) 
 		return
 	}
 	s.usageHistory(w, r, func(at prometheus.Range) (prometheus.Usage, error) {
-		return s.History.Node(r.Context(), name, at)
+		return s.History.Client().Node(r.Context(), name, at)
 	})
 }
 
@@ -135,7 +138,7 @@ func (s *server) volumeUsage(w http.ResponseWriter, r *http.Request, u auth.User
 		return
 	}
 	s.usageHistory(w, r, func(at prometheus.Range) (prometheus.Usage, error) {
-		return s.History.Volume(r.Context(), name, volumeNode(volumes[i]), at)
+		return s.History.Client().Volume(r.Context(), name, volumeNode(volumes[i]), at)
 	})
 }
 
@@ -156,8 +159,8 @@ func (s *server) usageHistory(w http.ResponseWriter, r *http.Request, ask func(p
 		writeError(w, http.StatusBadRequest, "invalid", problem)
 		return
 	}
-	if s.History == nil {
-		writeJSON(w, http.StatusOK, UsageHistory{})
+	if s.History.Client() == nil {
+		writeJSON(w, http.StatusOK, UsageHistory{Looking: s.History.Looking()})
 		return
 	}
 	u, err := ask(at)

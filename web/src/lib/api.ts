@@ -586,6 +586,8 @@ export interface UsageSeries {
 export interface UsageHistory {
 	/** false when the portal has no Prometheus; the rest is then empty. */
 	on: boolean;
+	/** The portal looks for the Prometheus of the cluster and turns this on by itself. */
+	looking?: boolean;
 	/** The time of the first value. */
 	start?: string;
 	/** Seconds between two values. */
