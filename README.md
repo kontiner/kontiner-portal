@@ -6,7 +6,15 @@ A web portal for one [Kontiner](https://github.com/savana-id/kontiner) cluster. 
 
 ## Run it
 
-You need Go 1.26, Node.js 24, GNU Make, and an operator identity from `kt master user create`.
+You need Go 1.26, Node.js 24, GNU Make, and an operator identity from `kt master user create`. If `kt` already works on this computer, one command builds and starts the portal:
+
+```sh
+make dev
+```
+
+It uses the server and the identity of the current `kt` context, **so changes in the portal are made on that cluster**. Open http://127.0.0.1:8080 and sign in as `admin` with the password in `.dev/first-admin-password`. `PORT=9000` picks another port. Ctrl-C stops it; `.dev` keeps the users and the activity log.
+
+To choose the server, the identity, and the directories yourself:
 
 ```sh
 make build
@@ -43,6 +51,50 @@ To try it without a real cluster, start Kontiner's simulated lab from a checkout
 ```sh
 make build && scripts/lab-sim.sh start /tmp/lab bin/kt   # credentials in /tmp/lab/ops
 ```
+
+## Run it in a Box
+
+This deploys [box.yaml](box.yaml) to your own cluster without a registry. You also need Docker, `kt` with an operator identity, and root on a worker and on the master. Only `kt port-forward` reaches the portal: it has no HTTPS yet, so do not add a Service or an Ingress.
+
+The targets use the current context of `kt`; check it with `kt context list`.
+
+1. Build the image and import it on the worker that will run the portal.
+
+   ```sh
+   make import
+   ```
+
+   If the worker is another machine, run `make image`, copy `bin/portal.tar` there, run `sudo kt image import portal.tar` on it, and add the digest that it prints to step 4 as `DIGEST=sha256:...`.
+
+2. Create the volume on that worker, so that the portal runs where its image is. `kt get nodes` lists the names.
+
+   ```sh
+   make volume WORKER=NAME
+   ```
+
+3. On the master, issue an operator identity for the portal. Store it as a Secret of the Box, then delete the files.
+
+   ```sh
+   sudo kt master user create portal --role operator --data-dir MASTER_DATA --out ./identity
+   sudo chown -R "$USER" ./identity
+   make secret IDENTITY=./identity
+   rm -r ./identity
+   ```
+
+4. Deploy. The master's address must be one that the worker can reach and that the master's certificate names, not 127.0.0.1.
+
+   ```sh
+   make deploy MASTER=HOST:PORT
+   ```
+
+5. Get a password for `admin`, and open http://127.0.0.1:8080. `kt get instances --box portal` shows the ID.
+
+   ```sh
+   make password INSTANCE=ID
+   make open                  # PORT=9000 for another local port
+   ```
+
+For a new version, repeat steps 1 and 4. The volume keeps the users and the activity log, also when the Box is deleted.
 
 ## Develop
 

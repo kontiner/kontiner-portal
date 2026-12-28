@@ -1,4 +1,5 @@
 /bin/
+/.dev/
 /web/node_modules/
 /web/.svelte-kit/
 /web/build/*

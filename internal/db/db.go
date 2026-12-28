@@ -64,6 +64,10 @@ func Open(dir string) (*sql.DB, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
+	dir, err := filepath.Abs(dir) // the database's URI needs an absolute path
+	if err != nil {
+		return nil, err
+	}
 	path := filepath.Join(dir, "portal.db")
 	// Created here so that only its owner can read it.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)

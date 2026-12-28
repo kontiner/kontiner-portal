@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -31,6 +32,7 @@ func TestRunRefusesBadOptions(t *testing.T) {
 		"--data is":    {},
 		"--server and": {"--data", dir},
 		"loopback":     append(slices.Clone(master), "x", "--listen", "0.0.0.0:0"),
+		"exclude each": append(slices.Clone(master), "x", "--in-box", "--listen", "127.0.0.1:0"),
 		"--prometheus": append(slices.Clone(master), "x", "--prometheus", "127.0.0.1:9090"),
 		"no such file": append(slices.Clone(master), t.TempDir()),
 		"usage":        {"--data", dir, "reset-password"},
@@ -39,6 +41,18 @@ func TestRunRefusesBadOptions(t *testing.T) {
 		if err := run(context.Background(), args, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("run(%q) = %v, want an error with %q", args, err, want)
 		}
+	}
+}
+
+func TestRelativeDataDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	database, _, err := open("data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := os.Stat("data/portal.db"); err != nil {
+		t.Error(err)
 	}
 }
 
