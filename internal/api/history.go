@@ -71,19 +71,8 @@ func (s *server) history(w http.ResponseWriter, r *http.Request, u auth.User) {
 			return
 		}
 	}
-	page, err := s.Cluster.ListRevisions(r.Context(), b.Name, o)
-	if errors.Is(err, sdk.ErrNotFound) {
-		noBox(w) // deleted just now
-		return
-	}
-	// A master that does not have the call answers 404 without a code.
-	var e *sdk.APIError
-	if errors.As(err, &e) && e.Status == http.StatusNotFound {
-		writeError(w, http.StatusBadGateway, "cluster_too_old", "This version of Kontiner cannot list revisions. Upgrade it to see the history.")
-		return
-	}
-	if err != nil {
-		clusterError(w, r, err)
+	page, ok := s.revisions(w, r, b.Name, o)
+	if !ok {
 		return
 	}
 	out := History{Items: make([]Revision, 0, len(page.Items)), Next: page.Next}
@@ -91,6 +80,27 @@ func (s *server) history(w http.ResponseWriter, r *http.Request, u auth.User) {
 		out.Items = append(out.Items, revision(v))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// revisions asks for a page of a Box's history. When it returns false, it has
+// answered. The caller has checked that the user may see the Box.
+func (s *server) revisions(w http.ResponseWriter, r *http.Request, box string, o sdk.RevisionOptions) (*sdk.RevisionPage, bool) {
+	page, err := s.Cluster.ListRevisions(r.Context(), box, o)
+	if errors.Is(err, sdk.ErrNotFound) {
+		noBox(w) // deleted just now
+		return nil, false
+	}
+	// A master that does not have the call answers 404 without a code.
+	var e *sdk.APIError
+	if errors.As(err, &e) && e.Status == http.StatusNotFound {
+		writeError(w, http.StatusBadGateway, "cluster_too_old", "This version of Kontiner cannot list revisions. Upgrade it to see the history.")
+		return nil, false
+	}
+	if err != nil {
+		clusterError(w, r, err)
+		return nil, false
+	}
+	return page, true
 }
 
 func revision(v sdk.Revision) Revision {

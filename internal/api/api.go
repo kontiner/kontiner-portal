@@ -79,6 +79,7 @@ func (s *server) routes() []route {
 		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
 		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},
 		{"GET /api/boxes/{box}/revisions", viewers, s.history},
+		{"GET /api/boxes/{box}/comparison", viewers, s.compare},
 		{"GET /api/boxes/{box}/usage", viewers, s.boxUsage},
 		{"GET /api/boxes/{box}/workloads/{workload}/usage", viewers, s.workloadUsage},
 		{"GET /api/boxes/{box}/instances/{instance}/usage", viewers, s.instanceUsage},
