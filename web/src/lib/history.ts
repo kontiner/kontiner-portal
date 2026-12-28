@@ -29,6 +29,36 @@ export function describe(c: Change): string {
 	return `${member}: ${fields.join(', ')}`;
 }
 
+/** The filters in the address of the History page. The dates are days, as 2026-12-28. */
+export const filters = ['since', 'until', 'who', 'result', 'autoscaler'] as const;
+
+/** Midnight in the user's time zone that begins a day, or another one days later; '' for what is not a day. */
+function midnight(day: string, later = 0): string {
+	const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(day);
+	return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + later).toISOString() : '';
+}
+
+/** What to ask the server for, from the address of the page. */
+export function historyQuery(page: Pick<URLSearchParams, 'get'>): URLSearchParams {
+	const get = (name: string) => page.get(name) ?? '';
+	const all = {
+		before: get('before'),
+		from: midnight(get('since')),
+		to: midnight(get('until'), 1), // that day too
+		who: get('who'),
+		result: get('result'),
+		autoscaler: get('autoscaler')
+	};
+	return new URLSearchParams(Object.entries(all).filter(([, v]) => v !== ''));
+}
+
+/** The path of the History page with the same filters, from another revision or the newest. */
+export function historyPath(box: string, page: Pick<URLSearchParams, 'get'>, before?: number): string {
+	const q = new URLSearchParams(filters.flatMap((f) => (page.get(f) ? [[f, page.get(f) ?? '']] : [])));
+	if (before) q.set('before', String(before));
+	return `/boxes/${box}/history${q.size ? `?${q}` : ''}`;
+}
+
 /** The path of the page that compares two revisions, in either order. */
 export function comparePath(box: string, a: number, b: number): string {
 	return `/boxes/${box}/history/compare?from=${Math.min(a, b)}&to=${Math.max(a, b)}`;

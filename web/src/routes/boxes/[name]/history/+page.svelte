@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button } from 'bits-ui';
 	import BoxTabs from '#lib/BoxTabs.svelte';
@@ -7,17 +8,20 @@
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
 	import { getHistory } from '#lib/api.ts';
-	import { comparePath, describe, how, result, who } from '#lib/history.ts';
+	import { comparePath, describe, filters, historyPath, historyQuery, how, result, who } from '#lib/history.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
-	import { button } from '#lib/styles.ts';
+	import { button, field } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
 
 	const name = $derived(page.params.name ?? '');
-	const before = $derived(page.url.searchParams.get('before') ?? '');
+	const params = $derived(page.url.searchParams);
+	const before = $derived(params.get('before') ?? '');
+	const filtered = $derived(filters.some((f) => params.get(f)));
 	// Another Box or page starts afresh.
 	const history = $derived.by(() => {
-		const [box, from] = [name, before];
-		return new Polled((signal) => getHistory(box, from, signal));
+		const [box, query] = [name, historyQuery(params)];
+		// A filter can make the server look through many revisions.
+		return new Polled((signal) => getHistory(box, query, signal), filtered ? 30_000 : 5000);
 	});
 	$effect(() => history.start());
 
@@ -25,6 +29,12 @@
 	const newest = $derived(history.data?.items[0]?.revision);
 	const second = $derived(history.data?.items[1]?.revision);
 	const items = $derived(history.data?.items.map((r) => ({ ...r, id: String(r.revision) })));
+
+	function filter(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
+		e.preventDefault();
+		const chosen = [...new FormData(e.currentTarget)].map(([k, v]) => [k, String(v).trim()]);
+		goto(historyPath(name, new URLSearchParams(chosen)));
+	}
 </script>
 
 <svelte:head><title>History · {name} · Kontiner Portal</title></svelte:head>
@@ -38,11 +48,42 @@
 
 <Problem problem={history.problem} loadedAt={items && history.loadedAt} />
 
+{#if !history.gone}
+	{#key params.toString()}
+		<form onsubmit={filter} aria-label="Filter" class="mb-4 flex flex-wrap items-end gap-3 text-sm">
+			<label>From <input type="date" name="since" value={params.get('since')} class={field} /></label>
+			<label>To <input type="date" name="until" value={params.get('until')} class={field} /></label>
+			<label>Who <input name="who" value={params.get('who')} autocomplete="off" autocapitalize="none" class={field} /></label>
+			<label>
+				Result
+				<select name="result" value={params.get('result') ?? ''} class={field}>
+					<option value="">Any</option>
+					<option value="succeeded">Succeeded</option>
+					<option value="failed">Failed</option>
+					<option value="aborted">Aborted</option>
+					<option value="progress">In progress</option>
+					<option value="unknown">Unknown</option>
+				</select>
+			</label>
+			<label class="flex items-center gap-2 py-1.5">
+				<input type="checkbox" name="autoscaler" value="show" checked={params.get('autoscaler') === 'show'} /> Show the autoscaler’s
+			</label>
+			<button class={button}>Filter</button>
+			{#if filtered}<a href="/boxes/{name}/history" class={button}>Clear</a>{/if}
+		</form>
+	{/key}
+{/if}
 {#if items}
 	{#if newest && newest > 1}<CompareForm box={name} from={second} to={newest} />{/if}
 	<Table
 		title="Revisions"
-		empty={before ? 'There are no older revisions.' : 'This Box has no revisions.'}
+		empty={history.data?.next
+			? `None of the revisions from ${history.data.next} on match. Older ones may.`
+			: filtered
+				? 'No revisions match.'
+				: before
+					? 'There are no older revisions.'
+					: 'There are no revisions, or only the autoscaler’s.'}
 		columns={['Revision', 'Time', 'Who', 'How', 'What changed', 'Result']}
 		{items}
 	>
@@ -74,8 +115,8 @@
 		{/snippet}
 	</Table>
 	<nav aria-label="Pages" class="mt-4 flex gap-3">
-		{#if before}<a href="/boxes/{name}/history" class={button}>Newest</a>{/if}
-		{#if history.data?.next}<a href="/boxes/{name}/history?before={history.data.next}" class={button}>Older</a>{/if}
+		{#if before}<a href={historyPath(name, params)} class={button}>Newest</a>{/if}
+		{#if history.data?.next}<a href={historyPath(name, params, history.data.next)} class={button}>Older</a>{/if}
 	</nav>
 {:else if !history.problem}
 	<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>

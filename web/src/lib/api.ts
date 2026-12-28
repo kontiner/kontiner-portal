@@ -364,18 +364,13 @@ export interface Revision {
 export interface History {
 	/** Newest first. */
 	items: Revision[];
-	/** The before of the following page, 0 on the last one. */
+	/** The before of the following page, 0 on the last one. Few or no items do not mean that there are no older ones. */
 	next: number;
 }
 
-/** before is a revision number, or '' for the newest page. */
-export const getHistory = (box: string, before: string, signal?: AbortSignal) =>
-	call<History>(
-		'GET',
-		`/api/boxes/${encodeURIComponent(box)}/revisions${before && `?${new URLSearchParams({ before })}`}`,
-		undefined,
-		signal
-	);
+/** query is from historyQuery. */
+export const getHistory = (box: string, query: URLSearchParams, signal?: AbortSignal) =>
+	call<History>('GET', `/api/boxes/${encodeURIComponent(box)}/revisions?${query}`, undefined, signal);
 
 /** from is the older revision. The server checks both. */
 export const getComparison = (box: string, from: string, to: string, signal?: AbortSignal) =>
