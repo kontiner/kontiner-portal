@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { comparePath, describe, how, result, who } from './history.ts';
+import { comparePath, describe, historyPath, historyQuery, how, result, who } from './history.ts';
 
 it.each([
 	['kontiner:operators/alice', 'alice'],
@@ -16,6 +16,21 @@ it.each([
 	['rollback', 3, 'Rollback to 3'],
 	['', undefined, 'Unknown']
 ])('%s, %s: %s', (action, rolledBackTo, want) => expect(how({ action, rolledBackTo })).toBe(want));
+
+it('asks for whole days', () => {
+	const q = historyQuery(new URLSearchParams('since=2026-12-27&until=2026-12-31&who=ci&result=&before=9&other=1'));
+	expect([...q.keys()]).toEqual(['before', 'from', 'to', 'who']);
+	expect(new Date(q.get('from') ?? '')).toEqual(new Date(2026, 11, 27));
+	expect(new Date(q.get('to') ?? '')).toEqual(new Date(2027, 0, 1));
+	expect(historyQuery(new URLSearchParams('since=x&until=')).size).toBe(0);
+});
+
+it('keeps the filters on other pages', () => {
+	const page = new URLSearchParams('who=a%26b&result=failed&before=9&other=1');
+	expect(historyPath('shop', page, 5)).toBe('/boxes/shop/history?who=a%26b&result=failed&before=5');
+	expect(historyPath('shop', page)).toBe('/boxes/shop/history?who=a%26b&result=failed');
+	expect(historyPath('shop', new URLSearchParams())).toBe('/boxes/shop/history');
+});
 
 it('compares from the older one', () => {
 	expect(comparePath('shop', 7, 3)).toBe('/boxes/shop/history/compare?from=3&to=7');
