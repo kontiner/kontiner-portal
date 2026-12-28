@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { describe, how, result, who } from './history.ts';
+import { comparePath, describe, how, result, who } from './history.ts';
 
 it.each([
 	['kontiner:operators/alice', 'alice'],
@@ -17,6 +17,11 @@ it.each([
 	['', undefined, 'Unknown']
 ])('%s, %s: %s', (action, rolledBackTo, want) => expect(how({ action, rolledBackTo })).toBe(want));
 
+it('compares from the older one', () => {
+	expect(comparePath('shop', 7, 3)).toBe('/boxes/shop/history/compare?from=3&to=7');
+	expect(comparePath('shop', 3, 7)).toBe('/boxes/shop/history/compare?from=3&to=7');
+});
+
 it('describes changes', () => {
 	const web = { kind: 'Workload', name: 'web' };
 	expect(describe({ ...web, change: 'added', fields: [] })).toBe('Workload web added');
@@ -24,6 +29,10 @@ it('describes changes', () => {
 	const fields = [{ name: 'image', from: 'a:1', to: 'a:2' }, { name: 'env' }, { name: 'job.secretContents' }, { name: 'replicas', to: '2' }];
 	expect(describe({ ...web, change: 'changed', fields })).toBe(
 		'Workload web: image a:1 to a:2, env, contents of its Secrets, replicas none to 2'
+	);
+	expect(describe({ ...web, change: 'changed', maybe: true, fields: [] })).toBe('Workload web changed (maybe the same again)');
+	expect(describe({ ...web, change: 'changed', fields: [{ name: 'env', maybe: true }, { name: 'args', maybe: false }] })).toBe(
+		'Workload web: env (maybe the same again), args'
 	);
 });
 

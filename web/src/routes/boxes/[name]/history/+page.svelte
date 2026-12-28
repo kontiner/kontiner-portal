@@ -2,11 +2,12 @@
 	import { page } from '$app/state';
 	import { Button } from 'bits-ui';
 	import BoxTabs from '#lib/BoxTabs.svelte';
+	import CompareForm from '#lib/CompareForm.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
 	import { getHistory } from '#lib/api.ts';
-	import { describe, how, result, who } from '#lib/history.ts';
+	import { comparePath, describe, how, result, who } from '#lib/history.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
@@ -20,6 +21,9 @@
 	});
 	$effect(() => history.start());
 
+	// At first, the two newest revisions of the page.
+	const newest = $derived(history.data?.items[0]?.revision);
+	const second = $derived(history.data?.items[1]?.revision);
 	const items = $derived(history.data?.items.map((r) => ({ ...r, id: String(r.revision) })));
 </script>
 
@@ -35,6 +39,7 @@
 <Problem problem={history.problem} loadedAt={items && history.loadedAt} />
 
 {#if items}
+	{#if newest && newest > 1}<CompareForm box={name} from={second} to={newest} />{/if}
 	<Table
 		title="Revisions"
 		empty={before ? 'There are no older revisions.' : 'This Box has no revisions.'}
@@ -46,6 +51,9 @@
 				{r.revision}
 				{#if r.current}<small>Current</small>{/if}
 				{#if r.lastSucceeded}<small>Last good</small>{/if}
+				{#if newest && r.revision < newest}
+					<small><a href={comparePath(name, r.revision, newest)} class="underline">Compare with {newest}</a></small>
+				{/if}
 			</th>
 			<td class="whitespace-nowrap">
 				{formatDateTime(r.createdAt)}<small>{formatAgo(r.createdAt, history.now)}</small>
