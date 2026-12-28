@@ -34,7 +34,7 @@ func TestNodes(t *testing.T) {
 				t.Errorf("%s: %s ready %v", who, n.Name, n.Ready)
 			}
 		}
-		if n := list.Items[0]; n.Allocatable.CPUMillis != 2000 || n.FreeDiskBytes != 5e10 || !n.LastHeartbeat.Equal(now) {
+		if n := list.Items[0]; n.CPU.Allocatable != 2 || n.Disk.Free == nil || *n.Disk.Free != 5e10 || !n.LastHeartbeat.Equal(now) {
 			t.Errorf("%s: %+v", who, n)
 		}
 		if strings.Contains(body, "secret") || strings.Contains(body, "10.9.8.7") || strings.Contains(body, "0001-01-01") || strings.Contains(body, "allocated") {
@@ -79,4 +79,62 @@ func TestNodesClusterDown(t *testing.T) {
 	if got := p.want(p.signIn("viewer"), "GET", "/api/nodes", "", 502); strings.Contains(got, errTest.Error()) {
 		t.Errorf("master down: %s", got)
 	}
+}
+
+func TestNodeUsage(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	in := func(node, phase string, cpu float64, mem uint64) sdk.Instance {
+		return sdk.Instance{Node: node, Phase: phase, Usage: &sdk.InstanceUsage{CPUCores: &cpu, MemoryBytes: &mem}}
+	}
+	node := func(name string, seen time.Time, u *sdk.NodeUsage) sdk.Node {
+		return sdk.Node{Name: name, LastHeartbeat: seen, FreeDiskBytes: 300, Allocatable: sdk.Resources{CPUMillis: 3500, MemBytes: 600}, Usage: u}
+	}
+	host := func(cpu *float64, mem uint64, disk int64) *sdk.NodeUsage {
+		return &sdk.NodeUsage{CPUCores: cpu, MemoryBytes: &mem, Capacity: sdk.Resources{CPUMillis: 4000, MemBytes: 800}, DiskBytes: disk}
+	}
+	stale := now.Add(-sdk.HeartbeatGrace - 5*time.Second)
+	fenced := node("fenced", now, host(new(1.0), 500, 1000))
+	fenced.Fenced = true
+	c := fakeCluster{
+		nodes: []sdk.Node{node("busy", now, host(new(2.5), 500, 1000)), node("idle", now, host(new(0.0), 100, 1000)),
+			node("partial", now, host(new(1.0), 500, 1000)), node("first", now, host(nil, 500, 0)),
+			node("older", now, nil), node("stale", stale, host(new(1.0), 500, 1000)), fenced, node("never", time.Time{}, nil)},
+		instances: []sdk.Instance{in("busy", "Ready", 0.5, 100), in("busy", "Running", 1, 50), in("busy", "Failed", 9, 900),
+			in("partial", "Ready", 0.25, 10), {Node: "partial", Phase: "Ready"}, {Node: "first", Phase: "Ready"},
+			in("older", "Ready", 0.5, 100), {Node: "stale", Phase: "Ready"}, in("removed", "Ready", 1, 1)},
+	}
+	const size, room = `"capacity":4,"allocatable":3.5}`, `"capacity":800,"allocatable":600}`
+	want := map[string]string{
+		"busy":    `{"used":2.5,"instances":1.5,"partial":false,` + size + ` {"used":500,"instances":150,"partial":false,` + room + ` {"used":700,"free":300}`,
+		"idle":    `{"used":0,"instances":0,"partial":false,` + size + ` {"used":100,"instances":0,"partial":false,` + room + ` {"used":700,"free":300}`,
+		"partial": `{"used":1,"instances":0.25,"partial":true,` + size + ` {"used":500,"instances":10,"partial":true,` + room + ` {"used":700,"free":300}`,
+		"first":   `{"partial":false,` + size + ` {"used":500,"partial":false,` + room + ` {}`,
+		"older":   `{"instances":0.5,"partial":false,"allocatable":3.5} {"instances":100,"partial":false,"allocatable":600} {"free":300}`,
+		"stale":   `{"partial":false,` + size + ` {"partial":false,` + room + ` {}`,
+		"fenced":  `{"partial":false,` + size + ` {"partial":false,` + room + ` {}`,
+		"never":   `{"partial":false,"allocatable":3.5} {"partial":false,"allocatable":600} {}`,
+	}
+	p := newPortal(t, c)
+	var list NodeList
+	if err := json.Unmarshal([]byte(p.want(p.signIn("viewer"), "GET", "/api/nodes", "", 200)), &list); err != nil || len(list.Items) != len(want) {
+		t.Fatalf("%+v %v", list, err)
+	}
+	for _, n := range list.Items {
+		cpu, _ := json.Marshal(n.CPU)
+		memory, _ := json.Marshal(n.Memory)
+		disk, _ := json.Marshal(n.Disk)
+		if got := string(cpu) + " " + string(memory) + " " + string(disk); got != want[n.Name] {
+			t.Errorf("%s: %s\nwant %s", n.Name, got, want[n.Name])
+		}
+	}
+	for _, who := range []string{"shop-viewer", "shop-operator", "no-boxes"} {
+		if body := p.want(p.signIn(who), "GET", "/api/nodes", "", 403); strings.Contains(body, "busy") {
+			t.Errorf("%s: %s", who, body)
+		}
+	}
+	// Without the instances, the page must not claim that they use nothing.
+	c.instancesErr = &sdk.TransportError{Err: errTest}
+	p = newPortal(t, c)
+	p.want(p.signIn("viewer"), "GET", "/api/nodes", "", 502)
 }

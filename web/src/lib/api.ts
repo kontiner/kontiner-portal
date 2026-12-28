@@ -138,12 +138,6 @@ export interface WorkloadDetail extends Workload {
 	items: Instance[];
 }
 
-/** CPU in thousandths of a core, and memory in bytes. */
-export interface Resources {
-	cpuMillis: number;
-	memBytes: number;
-}
-
 export interface Node {
 	name: string;
 	arch: string;
@@ -155,10 +149,25 @@ export interface Node {
 	diskPressure: boolean;
 	/** Missing when it never reported. */
 	lastHeartbeat?: string;
-	/** What instances may reserve in all. */
-	allocatable: Resources;
-	freeDiskBytes: number;
 	agentVersion: string;
+	cpu: NodeUsage;
+	memory: NodeUsage;
+	/** In bytes; used and free are missing when not known. */
+	disk: { used?: number; free?: number };
+}
+
+/** CPU in cores, or memory in bytes. What is not known is missing. */
+export interface NodeUsage {
+	/** Of the whole host, with what runs beside Kontiner. */
+	used?: number;
+	/** The part of all instances. */
+	instances?: number;
+	/** Some instances are missing from it. */
+	partial: boolean;
+	/** All that the host has. */
+	capacity?: number;
+	/** What instances may reserve in all. */
+	allocatable: number;
 }
 
 export type Role = 'viewer' | 'operator' | 'admin';
