@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,13 +20,16 @@ import (
 	"github.com/savana-id/kontiner/sdk"
 
 	"github.com/savana-id/kontiner-portal/internal/api"
+	"github.com/savana-id/kontiner-portal/internal/audit"
+	"github.com/savana-id/kontiner-portal/internal/auth"
+	"github.com/savana-id/kontiner-portal/internal/db"
 	"github.com/savana-id/kontiner-portal/web"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:], os.Stderr); err != nil {
+	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
@@ -34,14 +38,21 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, args []string, stderr io.Writer) error {
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("portal", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	listen := fs.String("listen", "127.0.0.1:8080", "address to listen on; only a loopback address until the portal has sign-in")
+	listen := fs.String("listen", "127.0.0.1:8080", "address to listen on; only a loopback address for now")
 	server := fs.String("server", os.Getenv("PORTAL_SERVER"), "URL of the Kontiner master, https://HOST:PORT (PORTAL_SERVER)")
 	creds := fs.String("credentials", os.Getenv("PORTAL_CREDENTIALS"), "directory with ca.crt, client.crt, and client.key of an operator (PORTAL_CREDENTIALS)")
+	data := fs.String("data", os.Getenv("PORTAL_DATA"), "directory for the portal's database and signing key (PORTAL_DATA)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *data == "" {
+		return errors.New("--data is required")
+	}
+	if fs.NArg() > 0 {
+		return resetPassword(ctx, *data, fs.Args(), stdout)
 	}
 	if *server == "" || *creds == "" {
 		return errors.New("--server and --credentials are required")
@@ -64,12 +75,23 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 
+	database, users, err := open(*data)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+	if path, err := users.FirstAdmin(ctx); err != nil {
+		return err
+	} else if path != "" {
+		log.Printf("portal: created the user admin; its first password is in %s", path)
+	}
+
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           api.New(client, app),
+		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: audit.Log{DB: database}}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -88,15 +110,48 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	return srv.Shutdown(shut)
 }
 
-// loopback refuses an address that other hosts can reach. The portal acts as
-// a cluster operator and has no sign-in yet.
+func open(dir string) (*sql.DB, *auth.Service, error) {
+	database, err := db.Open(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	users, err := auth.New(database, dir, nil)
+	if err != nil {
+		database.Close()
+		return nil, nil, err
+	}
+	return database, users, nil
+}
+
+// resetPassword is `portal --data DIR reset-password NAME`, for a lost admin
+// password. It works while the portal runs.
+func resetPassword(ctx context.Context, dir string, args []string, stdout io.Writer) error {
+	if len(args) != 2 || args[0] != "reset-password" {
+		return errors.New("usage: portal --data DIR reset-password NAME")
+	}
+	database, users, err := open(dir)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+	password, err := users.ResetPassword(ctx, args[1])
+	if err != nil {
+		return err
+	}
+	audit.Log{DB: database}.Add(ctx, audit.Entry{At: time.Now(), User: "server command", Action: "reset password", Target: args[1], Result: "done"})
+	fmt.Fprintf(stdout, "New password for %s, to be changed at the next sign-in: %s\n", args[1], password)
+	return nil
+}
+
+// loopback refuses an address that other hosts can reach: the portal serves
+// plain HTTP and does not check client addresses yet (phase 8 of the plan).
 func loopback(addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return fmt.Errorf("--listen: %w", err)
 	}
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		return fmt.Errorf("--listen %s: only a loopback address such as 127.0.0.1 is allowed until the portal has sign-in", addr)
+		return fmt.Errorf("--listen %s: only a loopback address such as 127.0.0.1 is allowed for now", addr)
 	}
 	return nil
 }

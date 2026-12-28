@@ -1,0 +1,23 @@
+import * as api from './api.ts';
+
+/** The signed-in user. undefined: not known yet; null: nobody. */
+export const session = $state<{ user: api.User | null | undefined }>({ user: undefined });
+
+api.onSignedOut(() => (session.user = null));
+
+export async function load() {
+	session.user = await api.getSession();
+}
+
+export async function signIn(name: string, password: string) {
+	session.user = await api.signIn(name, password);
+}
+
+export async function changePassword(current: string, next: string) {
+	session.user = await api.changePassword(current, next);
+}
+
+export async function signOut() {
+	await api.signOut();
+	session.user = null;
+}

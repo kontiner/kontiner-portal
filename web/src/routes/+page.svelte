@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { Button, Tooltip } from 'bits-ui';
 	import { listBoxes, type Box } from '#lib/api.ts';
+	import { session } from '#lib/session.svelte.ts';
+	import { button } from '#lib/styles.ts';
 	import { boxStatus, type Tone } from '#lib/status.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
 
@@ -66,7 +68,7 @@
 	/>
 	<Button.Root
 		onclick={() => load()}
-		class="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"
+		class={button}
 	>
 		Refresh
 	</Button.Root>
@@ -86,7 +88,11 @@
 	{#if !problem}<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>{/if}
 {:else if boxes.length === 0}
 	<p class="text-sm text-stone-500 dark:text-stone-400">
-		This cluster has no Boxes yet. Create one with <code>kt apply</code>.
+		{#if session.user?.boxes}
+			None of the Boxes that you may see exist: {session.user.boxes.join(', ') || 'your list is empty'}.
+		{:else}
+			This cluster has no Boxes yet. Create one with <code>kt apply</code>.
+		{/if}
 	</p>
 {:else if shown.length === 0}
 	<p class="text-sm text-stone-500 dark:text-stone-400">No Box has “{search.trim()}” in its name.</p>
