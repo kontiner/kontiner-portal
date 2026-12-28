@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { Button } from 'bits-ui';
+	import DeleteInstanceForm from '#lib/DeleteInstanceForm.svelte';
 	import Dialog from '#lib/Dialog.svelte';
 	import ImageForm from '#lib/ImageForm.svelte';
 	import LimitsForm from '#lib/LimitsForm.svelte';
@@ -33,11 +34,14 @@
 	let restarting = $state(false);
 	let imaging = $state(false);
 	let limiting = $state(false);
+	let deleting = $state(false);
+	let chosen = $state(''); // the instance to delete
 	let opened = $state(0); // each time, the form starts afresh
 	$effect(() => {
 		void [box, name]; // another workload closes the form of this one
-		scaling = restarting = imaging = limiting = false;
+		scaling = restarting = imaging = limiting = deleting = false;
 	});
+	const changeable = $derived(!!w && !w.plugin && mayChange(session.user, box));
 </script>
 
 {#snippet unknown()}<span class="text-stone-500 dark:text-stone-400">Unknown</span>{/snippet}
@@ -51,7 +55,7 @@
 <div class="mt-1 mb-4 flex flex-wrap items-center gap-3">
 	<h1 class="text-xl font-semibold break-all">{name}</h1>
 	<div class="ml-auto flex flex-wrap gap-3">
-		{#if w && !w.plugin && mayChange(session.user, box)}
+		{#if w && changeable}
 			<Button.Root onclick={() => { opened++; imaging = true; }} class={button}>Change image</Button.Root>
 			<Button.Root onclick={() => { opened++; scaling = true; }} class={button}>Change replicas</Button.Root>
 			<Button.Root onclick={() => { opened++; limiting = true; }} class={button}>Change limits</Button.Root>
@@ -78,7 +82,7 @@
 	<Table
 		title="Instances"
 		empty="This workload has no instances."
-		columns={['ID', 'Status', 'Node', 'Revision', 'CPU cores', 'RAM', 'Last report']}
+		columns={['ID', 'Status', 'Node', 'Revision', 'CPU cores', 'RAM', 'Last report', ...(changeable ? ['Action'] : [])]}
 		numeric={['Revision', 'CPU cores', 'RAM']}
 		items={w.items}
 	>
@@ -101,6 +105,16 @@
 				{#if i.reportedAt}{formatAgo(i.reportedAt, workload.now)}{:else}{@render unknown()}{/if}
 				{#if i.reason}<small>{i.reason}</small>{/if}
 			</td>
+			{#if changeable}
+				<td>
+					<Button.Root
+						onclick={() => { opened++; chosen = i.id; deleting = true; }}
+						disabled={i.stopping}
+						aria-label="Delete {i.id}"
+						class="hover:underline disabled:opacity-50 disabled:hover:no-underline">Delete</Button.Root
+					>
+				</td>
+			{/if}
 		{/snippet}
 	</Table>
 {:else if !workload.problem}
@@ -116,6 +130,9 @@
 	</Dialog>
 	<Dialog bind:open={limiting} title="Change the limits of {name}">
 		{#key opened}<LimitsForm {box} {name} onchange={() => workload.load()} onclose={() => (limiting = false)} />{/key}
+	</Dialog>
+	<Dialog bind:open={deleting} title="Delete this instance?">
+		{#key opened}<DeleteInstanceForm {box} workload={name} id={chosen} onchange={() => workload.load()} onclose={() => (deleting = false)} />{/key}
 	</Dialog>
 	<Dialog bind:open={restarting} title="Restart {name}?">
 		{#key opened}<RestartForm {workload} onclose={() => (restarting = false)} />{/key}
