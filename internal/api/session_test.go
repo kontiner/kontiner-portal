@@ -187,6 +187,8 @@ var routeAccess = map[string][]string{
 	"GET /api/boxes/{box}/volumes/{volume}/usage":     {"viewer", "operator", "admin"},
 	"GET /api/nodes":                  {"viewer", "operator", "admin"}, // see also TestNodes
 	"GET /api/nodes/{node}/usage":     {"viewer", "operator", "admin"}, // see also TestUsageOfANode
+	"POST /api/nodes/{node}/cordon":   {"admin"},
+	"POST /api/nodes/{node}/uncordon": {"admin"},
 	"GET /api/users":                  {"admin"},
 	"POST /api/users":                 {"admin"},
 	"PUT /api/users/{name}":           {"admin"},

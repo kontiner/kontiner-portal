@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { Button } from 'bits-ui';
+	import CordonForm from '#lib/CordonForm.svelte';
+	import Dialog from '#lib/Dialog.svelte';
 	import NodeUsageCell from '#lib/NodeUsageCell.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
@@ -29,6 +31,19 @@
 		if (allowed) return nodes.start();
 	});
 	const n = $derived(nodes.data?.find((n) => n.name === name));
+
+	let changing = $state(false);
+	let uncordon = $state(false); // else cordon
+	let opened = $state(0); // a new form each time
+	const change = (to: boolean) => {
+		uncordon = to;
+		opened++;
+		changing = true;
+	};
+	$effect(() => {
+		void name;
+		changing = false;
+	});
 </script>
 
 <svelte:head><title>{name} · Kontiner Portal</title></svelte:head>
@@ -41,8 +56,17 @@
 	</nav>
 	<div class="mt-1 mb-4 flex flex-wrap items-center gap-3">
 		<h1 class="text-xl font-semibold break-all">{name}</h1>
-		<Button.Root onclick={() => nodes.load()} class={[button, 'ml-auto']}>Refresh</Button.Root>
+		<div class="ml-auto flex flex-wrap gap-3">
+			{#if n && session.user?.role === 'admin'}
+				{#if n.cordoned || n.draining}<Button.Root onclick={() => change(true)} class={button}>Uncordon</Button.Root>
+				{:else}<Button.Root onclick={() => change(false)} class={button}>Cordon</Button.Root>{/if}
+			{/if}
+			<Button.Root onclick={() => nodes.load()} class={button}>Refresh</Button.Root>
+		</div>
 	</div>
+	<Dialog bind:open={changing} title="{uncordon ? 'Uncordon' : 'Cordon'} {name}">
+		{#key opened}<CordonForm {name} {uncordon} {nodes} onclose={() => (changing = false)} />{/key}
+	</Dialog>
 	<Problem problem={nodes.problem} loadedAt={nodes.data && nodes.loadedAt} />
 	{#if n}
 		<dl
