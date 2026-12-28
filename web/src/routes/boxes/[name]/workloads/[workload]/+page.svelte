@@ -3,6 +3,7 @@
 	import { Button } from 'bits-ui';
 	import Dialog from '#lib/Dialog.svelte';
 	import Problem from '#lib/Problem.svelte';
+	import RestartForm from '#lib/RestartForm.svelte';
 	import ScaleForm from '#lib/ScaleForm.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import Table from '#lib/Table.svelte';
@@ -27,10 +28,11 @@
 
 	const w = $derived(workload.data);
 	let scaling = $state(false);
+	let restarting = $state(false);
 	let opened = $state(0); // each time, the form starts afresh
 	$effect(() => {
 		void [box, name]; // another workload closes the form of this one
-		scaling = false;
+		scaling = restarting = false;
 	});
 </script>
 
@@ -47,6 +49,7 @@
 	<div class="ml-auto flex gap-3">
 		{#if w && !w.plugin && mayChange(session.user, box)}
 			<Button.Root onclick={() => { opened++; scaling = true; }} class={button}>Change replicas</Button.Root>
+			<Button.Root onclick={() => { opened++; restarting = true; }} disabled={w.replicas === 0} class={button}>Restart</Button.Root>
 		{/if}
 		<Button.Root onclick={() => workload.load()} class={button}>Refresh</Button.Root>
 	</div>
@@ -101,5 +104,8 @@
 {#if w}
 	<Dialog bind:open={scaling} title="Change the replicas of {name}">
 		{#key opened}<ScaleForm {workload} onclose={() => (scaling = false)} />{/key}
+	</Dialog>
+	<Dialog bind:open={restarting} title="Restart {name}?">
+		{#key opened}<RestartForm {workload} onclose={() => (restarting = false)} />{/key}
 	</Dialog>
 {/if}

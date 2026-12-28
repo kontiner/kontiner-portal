@@ -41,6 +41,7 @@ it('describes changes', () => {
 	const web = { kind: 'Workload', name: 'web' };
 	expect(describe({ ...web, change: 'added', fields: [] })).toBe('Workload web added');
 	expect(describe({ kind: 'Cert', name: 'c', change: 'changed', fields: [] })).toBe('Cert c changed');
+	expect(describe({ ...web, change: 'changed', fields: [{ name: 'restartedAt' }] })).toBe('Workload web: restarted');
 	const fields = [{ name: 'image', from: 'a:1', to: 'a:2' }, { name: 'env' }, { name: 'job.secretContents' }, { name: 'replicas', to: '2' }];
 	expect(describe({ ...web, change: 'changed', fields })).toBe(
 		'Workload web: image a:1 to a:2, env, contents of its Secrets, replicas none to 2'
