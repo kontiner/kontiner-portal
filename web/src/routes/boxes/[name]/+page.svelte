@@ -56,7 +56,7 @@
 <div class="mt-1 mb-4 flex flex-wrap items-center gap-3">
 	<h1 class="text-xl font-semibold break-all">{name}</h1>
 	<div class="ml-auto flex flex-wrap gap-3">
-		{#if mayChange(session.user, name)}<Button.Root href="/apply?box={name}" class={button}>Apply manifest</Button.Root>{/if}
+		{#if mayChange(session.user, name)}<Button.Root href="/apply?box={name}" class={button}>Edit manifest</Button.Root>{/if}
 		{#if b && mayDelete(session.user, name)}<Button.Root onclick={() => { opened++; deleting = true; }} class={button}>Delete Box</Button.Root>{/if}
 		<Button.Root onclick={() => box.load()} class={button}>Refresh</Button.Root>
 	</div>

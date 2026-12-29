@@ -379,7 +379,19 @@ export interface ManifestPreview {
 	token: string;
 }
 
-export const previewManifest = (manifest: string) => call<ManifestPreview>('POST', '/api/manifest/preview', { manifest });
+/** The desired revision of a Box as a manifest, with the values of variables and files. */
+export interface LoadedManifest {
+	box: string;
+	revision: number;
+	manifest: string;
+}
+
+/** Loads the manifest of a Box to edit it. The activity log says who did. */
+export const loadManifest = (box: string) => call<LoadedManifest>('POST', `/api/boxes/${encodeURIComponent(box)}/manifest`);
+
+/** Refused with box_changed when the Box is no longer as it was loaded. */
+export const previewManifest = (manifest: string, loaded?: { box: string; revision: number }) =>
+	call<ManifestPreview>('POST', '/api/manifest/preview', { manifest, loaded });
 
 /** Applies what was previewed, if the Box is still at that revision. */
 export const applyManifest = (manifest: string, { box, revision, token }: ManifestPreview) =>

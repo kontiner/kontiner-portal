@@ -44,6 +44,7 @@ type Cluster interface {
 	DeleteConfigAt(ctx context.Context, box, name, version string) error
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
 	Apply(ctx context.Context, manifest []byte, o sdk.ApplyOptions) (*sdk.Result, error)
+	GetManifest(ctx context.Context, box string) (*sdk.BoxManifest, error)
 	PreviewApply(ctx context.Context, manifest []byte) (*sdk.ApplyPreview, error)
 	Scale(ctx context.Context, box, workload string, replicas int, o sdk.PatchOptions) (*sdk.Result, error)
 	SetImage(ctx context.Context, box, workload, image string, o sdk.PatchOptions) (*sdk.Result, error)
@@ -117,6 +118,7 @@ func (s *server) routes() []route {
 		{"POST /api/manifest", operators, s.applyManifest},
 		{"GET /api/boxes", viewers, s.listBoxes},
 		{"GET /api/boxes/{box}", viewers, s.getBox},
+		{"POST /api/boxes/{box}/manifest", operators, s.loadManifest},
 		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
 		{"POST /api/boxes/{box}/workloads/{workload}/scale", operators, s.scale},
 		{"POST /api/boxes/{box}/workloads/{workload}/image", operators, s.setImage},

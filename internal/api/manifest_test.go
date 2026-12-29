@@ -103,7 +103,7 @@ func TestApplyManifest(t *testing.T) {
 		go Follow(t.Context(), cluster, p.cfg.Log, 5*time.Millisecond)
 		c := p.signIn(x.who)
 		m := "box: " + x.box + "\npassword: " + hidden + "\n"
-		body := p.want(c, "POST", "/api/manifest/preview", asJSON(PreviewRequest{m}), 200)
+		body := p.want(c, "POST", "/api/manifest/preview", asJSON(PreviewRequest{Manifest: m}), 200)
 		var got ManifestPreview
 		if err := json.Unmarshal([]byte(body), &got); err != nil {
 			t.Fatal(err)
@@ -144,19 +144,19 @@ func TestPreviewManifestRefused(t *testing.T) {
 		status   int
 	}{{"viewer", "shop", 403}, {"shop-viewer", "shop", 403}, {"new-admin", "shop", 403}, {"shop-operator", "billing", 403}, {"shop-operator", "new", 403},
 		{"operator", "portal", 403}, {"admin", "plugin-vault", 403}, {"operator", "Not A Box", 403}} {
-		if got := p.want(p.signIn(x.who), "POST", "/api/manifest/preview", asJSON(PreviewRequest{"box: " + x.box}), x.status); strings.Contains(got, "image") {
+		if got := p.want(p.signIn(x.who), "POST", "/api/manifest/preview", asJSON(PreviewRequest{Manifest: "box: " + x.box}), x.status); strings.Contains(got, "image") {
 			t.Errorf("%+v: %s", x, got)
 		}
 	}
-	p.want(p.browser(), "POST", "/api/manifest/preview", asJSON(PreviewRequest{"box: shop"}), 401)
+	p.want(p.browser(), "POST", "/api/manifest/preview", asJSON(PreviewRequest{Manifest: "box: shop"}), 401)
 	if len(cluster.previews) != 0 {
 		t.Errorf("the master compared %q", cluster.previews)
 	}
 	c := p.signIn("operator")
-	for _, body := range []string{``, `{}`, `{"manifest":" \n"}`, `{"manifest":"box: shop","box":"shop"}`, asJSON(PreviewRequest{strings.Repeat("x", maxManifest+1)}), asJSON(PreviewRequest{strings.Repeat("x", maxManifestBody)})} {
+	for _, body := range []string{``, `{}`, `{"manifest":" \n"}`, `{"manifest":"box: shop","box":"shop"}`, asJSON(PreviewRequest{Manifest: strings.Repeat("x", maxManifest+1)}), asJSON(PreviewRequest{Manifest: strings.Repeat("x", maxManifestBody)})} {
 		p.want(c, "POST", "/api/manifest/preview", body, 400)
 	}
-	p.want(c, "POST", "/api/manifest/preview", asJSON(PreviewRequest{"box: shop\n" + strings.Repeat("\n", maxManifest-10)}), 200) // twice as long in JSON
+	p.want(c, "POST", "/api/manifest/preview", asJSON(PreviewRequest{Manifest: "box: shop\n" + strings.Repeat("\n", maxManifest-10)}), 200) // twice as long in JSON
 }
 
 // Only what this user has previewed can be applied.
@@ -166,7 +166,7 @@ func TestApplyWithoutPreview(t *testing.T) {
 	p := newPortal(t, cluster)
 	see := func(who, m string) ApplyRequest {
 		var got ManifestPreview
-		if err := json.Unmarshal([]byte(p.want(p.signIn(who), "POST", "/api/manifest/preview", asJSON(PreviewRequest{m}), 200)), &got); err != nil {
+		if err := json.Unmarshal([]byte(p.want(p.signIn(who), "POST", "/api/manifest/preview", asJSON(PreviewRequest{Manifest: m}), 200)), &got); err != nil {
 			t.Fatal(err)
 		}
 		return ApplyRequest{m, got.Box, got.Revision, got.Token}
@@ -235,13 +235,13 @@ func TestManifestErrors(t *testing.T) {
 				cluster.previewErr = x.err
 			}
 			p := newPortal(t, cluster)
-			check("preview", p.want(p.signIn("operator"), "POST", "/api/manifest/preview", asJSON(PreviewRequest{"box: shop"}), x.status))
+			check("preview", p.want(p.signIn("operator"), "POST", "/api/manifest/preview", asJSON(PreviewRequest{Manifest: "box: shop"}), x.status))
 		}
 		cluster := newManifests()
 		p := newPortal(t, cluster)
 		c := p.signIn("operator")
 		var got ManifestPreview
-		json.Unmarshal([]byte(p.want(c, "POST", "/api/manifest/preview", asJSON(PreviewRequest{"box: shop"}), 200)), &got)
+		json.Unmarshal([]byte(p.want(c, "POST", "/api/manifest/preview", asJSON(PreviewRequest{Manifest: "box: shop"}), 200)), &got)
 		cluster.set(func() { cluster.scaleErr = x.err })
 		check("apply", p.want(c, "POST", "/api/manifest", asJSON(ApplyRequest{"box: shop", got.Box, got.Revision, got.Token}), x.status))
 		entries, err := p.cfg.Log.List(t.Context(), 100, 0, "")
@@ -252,5 +252,94 @@ func TestManifestErrors(t *testing.T) {
 	log.SetOutput(before)
 	if got := bytes.TrimSpace(out.Bytes()); bytes.Contains(got, []byte(hidden)) || len(got) == 0 {
 		t.Errorf("the portal's log: %s", got)
+	}
+}
+
+// loadCluster gives the manifest of a Box, as the master writes it.
+type loadCluster struct {
+	*manifestCluster
+	err  error
+	text string
+}
+
+func (c *loadCluster) GetManifest(_ context.Context, box string) (*sdk.BoxManifest, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	return &sdk.BoxManifest{Box: box, Revision: c.at(box), Manifest: c.text}, nil
+}
+
+func newLoad() *loadCluster {
+	return &loadCluster{manifestCluster: newManifests(), text: "box: shop\nenv: " + hidden + "\n"}
+}
+
+func TestLoadManifest(t *testing.T) {
+	t.Parallel()
+	cluster := newLoad()
+	p := newPortal(t, cluster)
+	const path = "/api/boxes/shop/manifest"
+	for _, x := range []struct {
+		who, box string
+		status   int
+	}{{"viewer", "shop", 403}, {"shop-viewer", "shop", 403}, {"new-admin", "shop", 403}, {"shop-operator", "billing", 404}, {"operator", "ghost", 404},
+		{"operator", "portal", 403}, {"admin", "plugin-vault", 403}} {
+		if got := p.want(p.signIn(x.who), "POST", "/api/boxes/"+x.box+"/manifest", "", x.status); strings.Contains(got, hidden) {
+			t.Errorf("%+v: %s", x, got)
+		}
+	}
+	p.want(p.browser(), "POST", path, "", 401)
+	c := p.signIn("shop-operator")
+	res, body := p.do(c, "POST", path, "")
+	var got LoadedManifest
+	if err := json.Unmarshal([]byte(body), &got); err != nil || res.StatusCode != 200 || res.Header.Get("Cache-Control") != "no-store" ||
+		got != (LoadedManifest{LoadedFrom{"shop", 4}, cluster.text}) {
+		t.Fatalf("%d %s %v", res.StatusCode, body, err)
+	}
+	activity := p.want(p.signIn("admin"), "GET", "/api/activity", "", 200)
+	if !strings.Contains(activity, "shown: revision 4") || !strings.Contains(activity, "refused: the portal's own Box") || strings.Contains(activity, hidden) {
+		t.Error(activity)
+	}
+
+	// Unchanged, it changes nothing, and an edit of it is applied after a preview.
+	preview := func(m string, from LoadedFrom, status int) string {
+		return p.want(c, "POST", "/api/manifest/preview", asJSON(PreviewRequest{Manifest: m, Loaded: &from}), status)
+	}
+	var seen ManifestPreview
+	if err := json.Unmarshal([]byte(preview(got.Manifest, got.LoadedFrom, 200)), &seen); err != nil || seen.Revision != 4 {
+		t.Fatalf("%+v %v", seen, err)
+	}
+	p.want(c, "POST", "/api/manifest", asJSON(ApplyRequest{got.Manifest, "shop", 4, ""}), 409)
+	p.want(c, "POST", "/api/manifest", asJSON(ApplyRequest{got.Manifest, "shop", 4, seen.Token}), 202)
+
+	// Now the Box is at revision 5: what was loaded before is not previewed.
+	if got := preview(got.Manifest, got.LoadedFrom, 409); code(t, got) != "box_changed" || strings.Contains(got, "token") {
+		t.Error(got)
+	}
+	preview(got.Manifest, LoadedFrom{"shop", 5}, 200)
+	if got := p.want(p.signIn("operator"), "POST", "/api/manifest/preview", asJSON(PreviewRequest{Manifest: "box: billing", Loaded: &LoadedFrom{"shop", 5}}), 409); code(t, got) != "other_box" {
+		t.Error(got)
+	}
+}
+
+func TestLoadManifestFails(t *testing.T) {
+	t.Parallel()
+	cluster := newLoad()
+	p := newPortal(t, cluster)
+	c := p.signIn("operator")
+	for _, x := range []struct {
+		err    error
+		status int
+		code   string
+	}{{sdk.ErrIncompatible, 502, "cluster_too_old"}, {&sdk.APIError{Status: 409, Code: "conflict", Message: hidden}, 409, "not_loadable"},
+		{&sdk.APIError{Status: 404, Code: "not_found"}, 404, "not_found"}, {&sdk.APIError{Status: 500, Code: "internal", Message: hidden}, 502, "cluster_error"}} {
+		cluster.err = x.err
+		if got := p.want(c, "POST", "/api/boxes/shop/manifest", "", x.status); code(t, got) != x.code || strings.Contains(got, hidden) {
+			t.Error(got)
+		}
+	}
+	cluster.err, cluster.text = nil, " "
+	p.want(c, "POST", "/api/boxes/shop/manifest", "", 502)
+	if got := p.want(p.signIn("admin"), "GET", "/api/activity", "", 200); strings.Contains(got, "show manifest") {
+		t.Error("nothing was shown: " + got)
 	}
 }

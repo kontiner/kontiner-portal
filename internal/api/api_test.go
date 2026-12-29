@@ -53,6 +53,9 @@ func (f fakeCluster) ListNodes(context.Context) ([]sdk.Node, error) { return f.n
 func (f fakeCluster) Apply(context.Context, []byte, sdk.ApplyOptions) (*sdk.Result, error) {
 	return nil, &sdk.APIError{Status: 400, Code: "invalid"}
 }
+func (f fakeCluster) GetManifest(context.Context, string) (*sdk.BoxManifest, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
 func (f fakeCluster) PreviewApply(context.Context, []byte) (*sdk.ApplyPreview, error) {
 	return nil, &sdk.APIError{Status: 400, Code: "invalid"}
 }
