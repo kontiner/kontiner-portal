@@ -6,6 +6,7 @@
 	import { listBoxes } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { mayApply, session } from '#lib/session.svelte.ts';
+	import { nextOrder, sortBoxes, type BoxColumn, type Order } from '#lib/sort.ts';
 	import { boxStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
@@ -15,9 +16,23 @@
 
 	const boxes = $derived(list.data);
 	let search = $state('');
+	let order = $state<Order>({ column: 'name', down: false });
 	const shown = $derived(
-		(boxes ?? []).filter((b) => b.name.includes(search.trim().toLowerCase()))
+		sortBoxes(
+			(boxes ?? []).filter((b) => b.name.includes(search.trim().toLowerCase())),
+			order
+		)
 	);
+	const sortOf = (column: BoxColumn) => (order.column !== column ? undefined : order.down ? 'descending' : 'ascending');
+	const columns: { column: BoxColumn; title: string; numeric?: boolean }[] = [
+		{ column: 'name', title: 'Name' },
+		{ column: 'status', title: 'Status' },
+		{ column: 'ready', title: 'Ready', numeric: true },
+		{ column: 'cpu', title: 'CPU cores', numeric: true },
+		{ column: 'memory', title: 'RAM', numeric: true },
+		{ column: 'revision', title: 'Revision', numeric: true },
+		{ column: 'updated', title: 'Updated' }
+	];
 </script>
 
 <svelte:head><title>Boxes · Kontiner Portal</title></svelte:head>
@@ -62,13 +77,15 @@
 		<table class="w-full text-left text-sm">
 			<thead class="border-b border-stone-200 text-stone-500 dark:border-stone-800 dark:text-stone-400">
 				<tr>
-					<th scope="col" class="px-4 py-2 font-medium">Name</th>
-					<th scope="col" class="px-4 py-2 font-medium">Status</th>
-					<th scope="col" class="px-4 py-2 text-right font-medium">Ready</th>
-					<th scope="col" class="px-4 py-2 text-right font-medium">CPU cores</th>
-					<th scope="col" class="px-4 py-2 text-right font-medium">RAM</th>
-					<th scope="col" class="px-4 py-2 text-right font-medium">Revision</th>
-					<th scope="col" class="px-4 py-2 font-medium">Updated</th>
+					{#each columns as { column, title, numeric } (column)}
+						<th scope="col" class={['px-4 py-2 font-medium', numeric && 'text-right']} aria-sort={sortOf(column)}>
+							<button type="button" onclick={() => (order = nextOrder(order, column))} class="group cursor-pointer whitespace-nowrap hover:underline">
+								{title}<span aria-hidden="true" class={['ml-1 inline-block w-3', !sortOf(column) && 'opacity-0 group-hover:opacity-50 group-focus-visible:opacity-50']}
+									>{sortOf(column) === 'descending' ? '↓' : '↑'}</span
+								>
+							</button>
+						</th>
+					{/each}
 				</tr>
 			</thead>
 			<tbody class="divide-y divide-stone-100 dark:divide-stone-800">
