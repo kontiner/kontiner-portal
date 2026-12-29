@@ -192,6 +192,8 @@ var routeAccess = map[string][]string{
 	"GET /api/nodes/{node}/drain":         {"admin"},
 	"GET /api/nodes/{node}/drain/preview": {"admin"},
 	"POST /api/nodes/{node}/drain":        {"admin"},
+	"POST /api/volumes":                   {"admin"},
+	"GET /api/volumes/{volume}":           {"admin"},
 	"GET /api/users":                      {"admin"},
 	"POST /api/users":                     {"admin"},
 	"PUT /api/users/{name}":               {"admin"},
