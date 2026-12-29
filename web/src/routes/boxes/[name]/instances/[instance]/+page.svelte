@@ -1,16 +1,22 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { Button } from 'bits-ui';
 	import CommandForm from '#lib/CommandForm.svelte';
 	import Terminal from '#lib/Terminal.svelte';
 	import CopyIP from '#lib/CopyIP.svelte';
+	import Dialog from '#lib/Dialog.svelte';
+	import MigrateForm from '#lib/MigrateForm.svelte';
+	import MigrationProgress from '#lib/MigrationProgress.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
 	import UsageHistory from '#lib/UsageHistory.svelte';
 	import { getInstance, getLogs } from '#lib/api.ts';
 	import { follow } from '#lib/logs.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
-	import { mayRun, session } from '#lib/session.svelte.ts';
+	import { mayMigrate, mayRun, session } from '#lib/session.svelte.ts';
 	import { instanceStatus } from '#lib/status.ts';
+	import { button } from '#lib/styles.ts';
 	import { formatDateTime } from '#lib/time.ts';
 
 	const box = $derived(page.params.name ?? '');
@@ -31,6 +37,10 @@
 	});
 	$effect(() => detail.start()); // the logs say what is wrong when it fails
 	const i = $derived(detail.data);
+
+	let migrate = $state(false);
+	/** In the address, so that it is still followed after a reload. */
+	const migration = $derived(page.url.searchParams.get('migration') ?? '');
 
 	let view = $state<HTMLElement>();
 	/** Keeps the newest line in view until the reader scrolls up. */
@@ -70,6 +80,23 @@
 			</dd>
 		</div>
 	</dl>
+{/if}
+
+{#if migration && mayMigrate(session.user, box)}
+	{#key migration}<MigrationProgress {box} operation={migration} onchange={() => detail.load()} />{/key}
+{:else if i?.workload && !i.plugin && !i.stopping && mayMigrate(session.user, box)}
+	<Button.Root onclick={() => (migrate = true)} class={button}>Migrate</Button.Root>
+	<Dialog bind:open={migrate} title="Migrate instance">
+		<MigrateForm
+			{box}
+			{instance}
+			onclose={() => (migrate = false)}
+			onstarted={(operation) => {
+				migrate = false;
+				goto(`?migration=${encodeURIComponent(operation)}`, { replace: true, reset: false });
+			}}
+		/>
+	</Dialog>
 {/if}
 
 {#if i && !i.plugin && mayRun(session.user)}

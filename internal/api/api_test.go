@@ -120,6 +120,23 @@ func (f fakeCluster) DeleteBox(context.Context, string, sdk.ActionOptions) (*sdk
 func (f fakeCluster) DeleteInstance(context.Context, string, sdk.ActionOptions) (*sdk.Result, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
+
+func (f fakeCluster) MigrationTargets(context.Context, string) (*sdk.MigrationPlan, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
+func (f fakeCluster) MigrateInstance(context.Context, string, string, sdk.ActionOptions) (*sdk.Result, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
+func (f fakeCluster) GetMigration(context.Context, string) (*sdk.Migration, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
+func (f fakeCluster) AbortOperation(context.Context, string, string) (*sdk.Operation, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
 func (f fakeCluster) OperationResult(context.Context, string) (*sdk.Result, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }

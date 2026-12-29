@@ -461,6 +461,53 @@ export const deleteInstance = (box: string, workload: string, id: string) =>
 		`/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}/instances/${encodeURIComponent(id)}`
 	);
 
+/** Where an instance can go, and what that takes. */
+export interface MigrationPlan {
+	instance: string;
+	node: string;
+	/** Why it cannot be migrated now, wherever to. */
+	blocked?: string;
+	/** It stops before the new one starts, for as long as its volumes take to copy. */
+	downtime: boolean;
+	volumes: { name: string; usedBytes?: number; limitBytes?: number; unlimited?: boolean }[];
+	/** Every other node; reason is why it cannot take the instance. */
+	targets: { node: string; reason?: string }[];
+}
+
+/** How far a migration is. */
+export interface Migration {
+	operation: string;
+	phase: string;
+	done: boolean;
+	/** Why it failed or was aborted, and where the instance and its volumes are now. */
+	reason?: string;
+	instance: string;
+	from: string;
+	to: string;
+	stage: string;
+	newInstance?: string;
+	/** Runs on `from` again after a failure. */
+	restarted?: string;
+	/** How often the volumes were sent, from 1. */
+	attempt: number;
+	volumes: { name: string; sizeBytes: number; sentBytes: number; verified: boolean }[];
+}
+
+const migrationOf = (box: string, instance: string) => `/api/boxes/${encodeURIComponent(box)}/instances/${encodeURIComponent(instance)}/migration`;
+
+export const getMigrationPlan = (box: string, instance: string, signal?: AbortSignal) =>
+	call<MigrationPlan>('GET', migrationOf(box, instance), undefined, signal);
+
+/** Moves an instance, with its volumes, to a node. */
+export const migrateInstance = (box: string, instance: string, node: string) =>
+	call<{ operation: string }>('POST', migrationOf(box, instance), { node });
+
+export const getMigration = (box: string, operation: string, signal?: AbortSignal) =>
+	call<Migration>('GET', `/api/boxes/${encodeURIComponent(box)}/migrations/${encodeURIComponent(operation)}`, undefined, signal);
+
+export const abortMigration = (box: string, operation: string) =>
+	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/migrations/${encodeURIComponent(operation)}/abort`);
+
 /** Returns a Box to an earlier revision, if it is still at `revision`. */
 export const rollBack = (box: string, to: number, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/rollback`, { to, revision });

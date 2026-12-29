@@ -19,6 +19,9 @@ export const mayReveal = (u: api.User | null | undefined, box: string) => u?.rol
 /** The portal cannot delete itself. */
 export const mayDelete = (u: api.User | null | undefined, box: string) => u?.role === 'admin' && box !== 'portal' && !box.startsWith('plugin-');
 
+/** Moves an instance to another node: like all that is about nodes, for admins. */
+export const mayMigrate = (u: api.User | null | undefined, box: string) => u?.role === 'admin' && !box.startsWith('plugin-');
+
 /** Commands in an instance that no plugin manages. */
 export const mayRun = (u: api.User | null | undefined) => u?.role === 'admin';
 

@@ -59,6 +59,10 @@ type Cluster interface {
 	DrainNode(ctx context.Context, node string, o sdk.DrainOptions) (*sdk.DrainStatus, error)
 	GetDrain(ctx context.Context, node string) (*sdk.DrainStatus, error)
 	Rollback(ctx context.Context, box string, toRevision int64, o sdk.ActionOptions) (*sdk.Result, error)
+	MigrationTargets(ctx context.Context, instance string) (*sdk.MigrationPlan, error)
+	MigrateInstance(ctx context.Context, instance, node string, o sdk.ActionOptions) (*sdk.Result, error)
+	GetMigration(ctx context.Context, operation string) (*sdk.Migration, error)
+	AbortOperation(ctx context.Context, id, reason string) (*sdk.Operation, error)
 	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
 }
 
@@ -137,6 +141,10 @@ func (s *server) routes() []route {
 		{"POST /api/boxes/{box}/instances/{instance}/command", admins, s.runCommand},
 		{"GET /api/boxes/{box}/instances/{instance}/terminal", admins, s.terminal},
 		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},
+		{"GET /api/boxes/{box}/instances/{instance}/migration", admins, s.migrationTargets},
+		{"POST /api/boxes/{box}/instances/{instance}/migration", admins, s.migrate},
+		{"GET /api/boxes/{box}/migrations/{operation}", admins, s.getMigration},
+		{"POST /api/boxes/{box}/migrations/{operation}/abort", admins, s.abortMigration},
 		{"GET /api/boxes/{box}/revisions", viewers, s.history},
 		{"GET /api/boxes/{box}/comparison", viewers, s.compare},
 		{"GET /api/boxes/{box}/usage", viewers, s.boxUsage},
