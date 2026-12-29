@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/savana-id/kontiner/sdk"
@@ -84,6 +85,18 @@ type BoxDetail struct {
 	Services  []Service  `json:"services"`
 	Ingresses []Ingress  `json:"ingresses"`
 	Volumes   []Volume   `json:"volumes"`
+	Events    []Event    `json:"events"` // the newest, newest first
+}
+
+// maxEvents is how many events of a Box its page shows.
+const maxEvents = 10
+
+// Event is one thing that happened to a Box: a step of an operation, or a
+// workload's last out-of-memory kill.
+type Event struct {
+	Time    time.Time `json:"time"`
+	Type    string    `json:"type"` // one of sdk.Event*, or "" from an older master
+	Message string    `json:"message"`
 }
 
 // Volume is one row of the volumes that a Box declares.
@@ -202,7 +215,7 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 		clusterError(w, r, err)
 		return
 	}
-	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads)), CronJobs: []CronJob{}, Services: []Service{}, Ingresses: []Ingress{}, Volumes: []Volume{}}
+	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads)), CronJobs: []CronJob{}, Services: []Service{}, Ingresses: []Ingress{}, Volumes: []Volume{}, Events: recent(b.Events)}
 	out.Box = Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
 		LastOperationPhase: b.LastOperationPhase, UpdatedAt: b.Updated}
 	out.Instances, out.Ready = count(b.Instances)
@@ -242,6 +255,23 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 		out.Volumes = append(out.Volumes, x)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// recent returns the newest events, newest first. The master gives those of
+// one Box, oldest first. It also notes each phase of an operation ("phase ->
+// Running"), which its start and its end say already.
+func recent(events []sdk.BoxEvent) []Event {
+	out := make([]Event, 0, maxEvents)
+	for _, e := range slices.Backward(events) {
+		if len(out) == maxEvents {
+			break
+		}
+		if e.Type == sdk.EventProgress && strings.HasPrefix(e.Message, "phase -> ") {
+			continue
+		}
+		out = append(out, Event{Time: e.Time, Type: e.Type, Message: e.Message})
+	}
+	return out
 }
 
 func cronJob(j sdk.CronJob) CronJob {

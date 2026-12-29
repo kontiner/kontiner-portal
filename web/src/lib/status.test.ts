@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { boxStatus, instanceStatus, lastRunStatus, nodeStatus, volumeStatus, workloadStatus } from './status.ts';
+import { boxStatus, eventStatus, instanceStatus, lastRunStatus, nodeStatus, volumeStatus, workloadStatus } from './status.ts';
 
 it.each([
 	[2, 2, 'Succeeded', 'Ready'],
@@ -56,4 +56,14 @@ it.each([
 ])('node %j: %s', (node, label, tone) => {
 	const base = { ready: true, fenced: false, draining: false, cordoned: false, diskPressure: false };
 	expect(nodeStatus({ ...base, ...node })).toEqual({ label, tone });
+});
+
+it('names the events of a Box', () => {
+	expect(['Succeeded', 'Failed', 'OutOfMemory', 'Progress', ''].map((type) => eventStatus({ type }))).toEqual([
+		{ label: 'Succeeded', tone: 'good' },
+		{ label: 'Failed', tone: 'bad' },
+		{ label: 'Out of memory', tone: 'bad' },
+		{ label: 'Progress', tone: 'busy' },
+		{ label: 'Event', tone: 'busy' }
+	]);
 });

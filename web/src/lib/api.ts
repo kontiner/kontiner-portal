@@ -101,6 +101,15 @@ export interface BoxDetail extends Box {
 	services: Service[];
 	ingresses: Ingress[];
 	volumes: Volume[];
+	/** At most 10, newest first. */
+	events: BoxEvent[];
+}
+
+export interface BoxEvent {
+	time: string;
+	/** '' from a master too old to say. */
+	type: string;
+	message: string;
 }
 
 export interface Instance {

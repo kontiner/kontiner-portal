@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -99,7 +101,7 @@ func TestBoxDetailForEveryRole(t *testing.T) {
 		`{"name":"web","host":"shop.example","path":"/","service":"web","backends":1}],"volumes":[` +
 		`{"name":"data","status":"Ready","nodes":["w1"],"usedBy":"a","usedBytes":4096,"limitBytes":8192,"unlimited":false},` +
 		`{"name":"empty","status":"Ready","nodes":["w1"],"usedBy":"","usedBytes":0,"unlimited":true},` +
-		`{"name":"moved","status":"Missing","nodes":[],"usedBy":"","unlimited":false}]}`
+		`{"name":"moved","status":"Missing","nodes":[],"usedBy":"","unlimited":false}],"events":[]}`
 	// The whole answer is compared, so no environment value can be in it.
 	for _, who := range []string{"viewer", "operator", "admin", "shop-viewer", "shop-operator"} {
 		if got := strings.TrimSpace(p.want(p.signIn(who), "GET", "/api/boxes/shop", "", 200)); got != want {
@@ -114,7 +116,7 @@ func TestEmptyBox(t *testing.T) {
 	t.Parallel()
 	p := newPortal(t, &detailCluster{})
 	got := p.want(p.signIn("viewer"), "GET", "/api/boxes/billing", "", 200)
-	if !strings.Contains(got, `"instances":0,"ready":0,`) || !strings.Contains(got, `"workloads":[],"cronJobs":[],"services":[],"ingresses":[],"volumes":[]`) {
+	if !strings.Contains(got, `"instances":0,"ready":0,`) || !strings.Contains(got, `"workloads":[],"cronJobs":[],"services":[],"ingresses":[],"volumes":[],"events":[]}`) {
 		t.Errorf("empty Box: %s", got)
 	}
 }
@@ -199,5 +201,60 @@ func TestBoxDetailClusterDown(t *testing.T) {
 	for _, c := range []*detailCluster{{jobsErr: down}, {servicesErr: down}, {ingressesErr: down}, {volumesErr: down}} {
 		p := newPortal(t, c)
 		p.want(p.signIn("viewer"), "GET", "/api/boxes/shop", "", 502)
+	}
+}
+
+// eventCluster has Boxes with n events, each a second after one of another Box.
+type eventCluster struct {
+	fakeCluster
+	n map[string]int
+}
+
+func (c *eventCluster) GetBox(_ context.Context, name string) (*sdk.Box, error) {
+	b := &sdk.Box{Name: name, Revision: 1}
+	at := time.Date(2026, 12, 28, 1, 0, 0, 0, time.UTC)
+	if name == "billing" {
+		at = at.Add(500 * time.Millisecond)
+	}
+	for i := range c.n[name] {
+		b.Events = append(b.Events, sdk.BoxEvent{Time: at.Add(time.Duration(i) * time.Second), Type: sdk.EventProgress, Message: "phase -> Running"})
+		b.Events = append(b.Events, sdk.BoxEvent{Time: at.Add(time.Duration(i) * time.Second), Type: sdk.EventProgress, Operation: "op-secret", Message: fmt.Sprintf("%s step %d", name, i)})
+	}
+	return b, nil
+}
+
+func TestRecentEvents(t *testing.T) {
+	t.Parallel()
+	cluster := &eventCluster{fakeCluster: simulated, n: map[string]int{"shop": 0, "billing": 30}}
+	p := newPortal(t, cluster)
+	limited, all := p.signIn("shop-viewer"), p.signIn("viewer")
+	get := func(c *http.Client, box string) (out []Event) {
+		t.Helper()
+		var d BoxDetail
+		body := p.want(c, "GET", "/api/boxes/"+box, "", 200)
+		if err := json.Unmarshal([]byte(body), &d); err != nil || d.Events == nil || strings.Contains(body, "op-secret") {
+			t.Fatalf("%v %s", err, body)
+		}
+		return d.Events
+	}
+	for _, n := range []int{0, 1, 9, 10, 11, 30} {
+		cluster.n["shop"] = n
+		for range 2 { // a refresh gives the same, not more
+			got := get(limited, "shop")
+			if len(got) != min(n, 10) {
+				t.Fatalf("%d of %d events", len(got), n)
+			}
+			for i, e := range got {
+				if e.Message != fmt.Sprintf("shop step %d", n-1-i) || e.Type != sdk.EventProgress || e.Time.Second() != n-1-i {
+					t.Errorf("of %d, at %d: %+v", n, i, e)
+				}
+			}
+		}
+	}
+	if got := get(all, "billing"); len(got) != 10 || got[0].Message != "billing step 29" {
+		t.Errorf("billing: %+v", got)
+	}
+	if body := p.want(limited, "GET", "/api/boxes/billing", "", 404); strings.Contains(body, "step") {
+		t.Errorf("events of another Box: %s", body)
 	}
 }
