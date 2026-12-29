@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -137,4 +138,60 @@ func TestNodeUsage(t *testing.T) {
 	c.instancesErr = &sdk.TransportError{Err: errTest}
 	p = newPortal(t, c)
 	p.want(p.signIn("viewer"), "GET", "/api/nodes", "", 502)
+}
+
+func TestInstancesOfANode(t *testing.T) {
+	t.Parallel()
+	in := func(node, box, workload, id, phase string, ready, stopping bool) sdk.Instance {
+		return sdk.Instance{ID: id, Node: node, Box: box, Workload: workload, Phase: phase, Ready: ready, Stopping: stopping}
+	}
+	cluster := &fakeCluster{
+		cronJobs: []sdk.CronJob{{Box: "shop", Name: "nightly"}},
+		instances: []sdk.Instance{
+			in("w1", "shop", "web", "b", "Ready", true, false), in("w1", "shop", "nightly", "c", "Running", false, false),
+			in("w1", "blog", "nightly", "z", "Running", false, true), // a workload of another Box
+			in("w1", "shop", "nightly", "old", "Succeeded", false, false), in("w1", "shop", "web", "dead", "Failed", false, false),
+			in("w1", "shop", "web", "gone", "Stopped", false, true), in("w2", "shop", "web", "other", "Ready", true, false),
+		},
+	}
+	p := newPortal(t, cluster)
+	c := p.signIn("viewer")
+	get := func(path string) (out string) {
+		t.Helper()
+		return strings.TrimSpace(p.want(c, "GET", "/api/nodes/"+path, "", 200))
+	}
+	if got, want := get("w1/instances"), `{"items":[{"id":"z","box":"blog","workload":"nightly","phase":"Running","ready":false,"stopping":true},`+
+		`{"id":"b","box":"shop","workload":"web","phase":"Ready","ready":true,"stopping":false},`+
+		`{"id":"c","box":"shop","cronJob":"nightly","phase":"Running","ready":false,"stopping":false}],"total":3,"page":1,"pageSize":50}`; got != want {
+		t.Errorf("%s\nwant %s", got, want)
+	}
+	if got := get("w2/instances"); !strings.Contains(got, `"id":"other"`) || !strings.Contains(got, `"total":1,`) {
+		t.Errorf("w2: %s", got)
+	}
+	// One moves to w2, and one stops.
+	cluster.instances[0].Node, cluster.instances[1].Phase = "w2", "Failed"
+	if got := get("w1/instances"); !strings.Contains(got, `"total":1,`) || !strings.Contains(got, `"id":"z"`) {
+		t.Errorf("w1 later: %s", got)
+	}
+	if got := get("w2/instances"); !strings.Contains(got, `"total":2,`) || !strings.Contains(got, `"id":"b"`) {
+		t.Errorf("w2 later: %s", got)
+	}
+	if got := get("empty/instances?page=3"); got != `{"items":[],"total":0,"page":1,"pageSize":50}` {
+		t.Errorf("empty: %s", got)
+	}
+	for i := range 51 {
+		cluster.instances = append(cluster.instances, in("w3", "shop", "web", fmt.Sprintf("i%02d", i), "Ready", true, false))
+	}
+	if got := get("w3/instances?page=2"); !strings.HasPrefix(got, `{"items":[{"id":"i50",`) || !strings.HasSuffix(got, `],"total":51,"page":2,"pageSize":50}`) {
+		t.Errorf("page 2: %s", got)
+	}
+	p.want(c, "GET", "/api/nodes/w1/instances?page=0", "", 400)
+	p.want(p.browser(), "GET", "/api/nodes/w1/instances", "", 401)
+	for _, who := range []string{"shop-viewer", "no-boxes"} {
+		if got := p.want(p.signIn(who), "GET", "/api/nodes/w1/instances", "", 403); strings.Contains(got, "shop") {
+			t.Errorf("%s: %s", who, got)
+		}
+	}
+	cluster.instancesErr = &sdk.TransportError{Err: errTest}
+	p.want(c, "GET", "/api/nodes/w1/instances", "", 502)
 }

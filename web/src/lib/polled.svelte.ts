@@ -12,6 +12,7 @@ export class Polled<T> {
 	now = $state(Date.now());
 	#get: (signal?: AbortSignal) => Promise<T>;
 	#every: number | (() => number);
+	#latest = 0;
 
 	/** every is the pause between two loads, in milliseconds, or gives it after each. */
 	constructor(get: (signal?: AbortSignal) => Promise<T>, every: number | (() => number) = 5000) {
@@ -20,15 +21,18 @@ export class Polled<T> {
 	}
 
 	async load(signal?: AbortSignal) {
+		// Only the last request counts: another may have been for another page.
+		const request = ++this.#latest;
+		const late = () => signal?.aborted || request !== this.#latest;
 		try {
 			const data = await this.#get(signal);
-			if (signal?.aborted) return;
+			if (late()) return;
 			this.data = data;
 			this.loadedAt = new Date().toISOString();
 			this.problem = '';
 			this.gone = false;
 		} catch (err) {
-			if (signal?.aborted) return;
+			if (late()) return;
 			this.gone = err instanceof ApiError && ['not_found', 'forbidden'].includes(err.code);
 			if (this.gone) this.data = undefined;
 			this.problem = err instanceof Error ? err.message : 'Something went wrong.';

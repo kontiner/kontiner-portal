@@ -150,6 +150,13 @@ func (s *Service) FirstAdmin(ctx context.Context) (string, error) {
 	return path, s.CreateUser(ctx, "admin", password, Access{Role: Admin}, true)
 }
 
+// FirstPassword returns the password that FirstAdmin wrote, or
+// os.ErrNotExist once it was changed.
+func FirstPassword(dir string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(dir, passwordFile))
+	return strings.TrimSpace(string(b)), err
+}
+
 // SignIn checks a name and password and starts a session. address is the
 // client's, for the delay after failed attempts.
 func (s *Service) SignIn(ctx context.Context, name, password, address string) (User, Tokens, error) {

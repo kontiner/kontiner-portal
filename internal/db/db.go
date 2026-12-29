@@ -57,6 +57,29 @@ CREATE TABLE IF NOT EXISTS operations (
 	finished INTEGER NOT NULL DEFAULT 0  -- its result is in activity
 ) STRICT;
 CREATE INDEX IF NOT EXISTS operations_at ON operations (at);
+
+CREATE TABLE IF NOT EXISTS settings (
+	name  TEXT PRIMARY KEY,
+	value TEXT NOT NULL  -- JSON
+) STRICT;
+
+-- Problems that go on now.
+CREATE TABLE IF NOT EXISTS alerts (
+	id         TEXT PRIMARY KEY,
+	kind       TEXT NOT NULL,
+	target     TEXT NOT NULL,
+	detail     TEXT NOT NULL,
+	started_at INTEGER NOT NULL,
+	UNIQUE (kind, target)
+) STRICT;
+
+-- Messages about alerts that were not delivered yet, oldest first.
+CREATE TABLE IF NOT EXISTS messages (
+	id      INTEGER PRIMARY KEY,
+	at      INTEGER NOT NULL,
+	channel TEXT NOT NULL,
+	message TEXT NOT NULL  -- JSON
+) STRICT;
 `
 
 // Open opens the database in dir, creating both when they are missing.

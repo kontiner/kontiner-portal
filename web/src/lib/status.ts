@@ -1,4 +1,4 @@
-import type { Box, Instance, Node, Workload } from './api.ts';
+import type { Box, BoxEvent, Instance, Node, Workload } from './api.ts';
 
 export type Tone = 'good' | 'busy' | 'bad';
 
@@ -21,6 +21,12 @@ export function boxStatus(
 	if (b.lastOperationPhase === 'Aborted') return { label: 'Last change aborted', tone: 'busy' };
 	if (b.instances === 0) return { label: 'No instances', tone: 'busy' };
 	return { label: 'Ready', tone: 'good' };
+}
+
+/** The type of an event of a Box. */
+export function eventStatus({ type }: Pick<BoxEvent, 'type'>): Status {
+	if (type === 'OutOfMemory') return { label: 'Out of memory', tone: 'bad' };
+	return { label: type || 'Event', tone: type === 'Succeeded' ? 'good' : type === 'Failed' ? 'bad' : 'busy' };
 }
 
 export function workloadStatus(w: Pick<Workload, 'replicas' | 'ready'>): Status {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/savana-id/kontiner/sdk"
@@ -25,57 +26,6 @@ type Box struct {
 	Memory                Usage     `json:"memory"`
 }
 
-// BoxList is the answer of GET /api/boxes.
-type BoxList struct {
-	Items []Box `json:"items"`
-}
-
-func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) {
-	boxes, err := s.Cluster.ListBoxes(r.Context())
-	if err != nil {
-		clusterError(w, r, err)
-		return
-	}
-	// These lists are of every Box.
-	workloads, err := s.Cluster.ListWorkloads(r.Context())
-	if err != nil {
-		clusterError(w, r, err)
-		return
-	}
-	instances, err := s.Cluster.ListInstances(r.Context())
-	if err != nil {
-		clusterError(w, r, err)
-		return
-	}
-	loads := map[string]*load{}
-	for _, b := range boxes {
-		loads[b.Name] = &load{}
-	}
-	type key struct{ box, workload string }
-	known := map[key]bool{}
-	for _, wl := range workloads {
-		if l := loads[wl.Box]; l != nil {
-			known[key{wl.Box, wl.Name}] = true
-			l.workload(wl.Replicas, wl.Requests, wl.Limits)
-		}
-	}
-	for _, in := range instances {
-		if known[key{in.Box, in.Workload}] { // not a CronJob's run
-			loads[in.Box].instance(in)
-		}
-	}
-	out := BoxList{Items: make([]Box, 0, len(boxes))}
-	for _, b := range boxes {
-		if !u.MayUseBox(b.Name) {
-			continue
-		}
-		cpu, memory := loads[b.Name].usage()
-		out.Items = append(out.Items, Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
-			LastOperationPhase: b.LastOperationPhase, Instances: b.Instances, Ready: b.Ready, UpdatedAt: b.UpdatedAt, CPU: cpu, Memory: memory})
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
 // BoxDetail is the answer of GET /api/boxes/{box}.
 type BoxDetail struct {
 	Box
@@ -84,6 +34,18 @@ type BoxDetail struct {
 	Services  []Service  `json:"services"`
 	Ingresses []Ingress  `json:"ingresses"`
 	Volumes   []Volume   `json:"volumes"`
+	Events    []Event    `json:"events"` // the newest, newest first
+}
+
+// maxEvents is how many events of a Box its page shows.
+const maxEvents = 10
+
+// Event is one thing that happened to a Box: a step of an operation, or a
+// workload's last out-of-memory kill.
+type Event struct {
+	Time    time.Time `json:"time"`
+	Type    string    `json:"type"` // one of sdk.Event*, or "" from an older master
+	Message string    `json:"message"`
 }
 
 // Volume is one row of the volumes that a Box declares.
@@ -202,7 +164,7 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 		clusterError(w, r, err)
 		return
 	}
-	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads)), CronJobs: []CronJob{}, Services: []Service{}, Ingresses: []Ingress{}, Volumes: []Volume{}}
+	out := BoxDetail{Workloads: make([]Workload, 0, len(b.Workloads)), CronJobs: []CronJob{}, Services: []Service{}, Ingresses: []Ingress{}, Volumes: []Volume{}, Events: recent(b.Events)}
 	out.Box = Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
 		LastOperationPhase: b.LastOperationPhase, UpdatedAt: b.Updated}
 	out.Instances, out.Ready = count(b.Instances)
@@ -242,6 +204,23 @@ func (s *server) getBox(w http.ResponseWriter, r *http.Request, u auth.User) {
 		out.Volumes = append(out.Volumes, x)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// recent returns the newest events, newest first. The master gives those of
+// one Box, oldest first. It also notes each phase of an operation ("phase ->
+// Running"), which its start and its end say already.
+func recent(events []sdk.BoxEvent) []Event {
+	out := make([]Event, 0, maxEvents)
+	for _, e := range slices.Backward(events) {
+		if len(out) == maxEvents {
+			break
+		}
+		if e.Type == sdk.EventProgress && strings.HasPrefix(e.Message, "phase -> ") {
+			continue
+		}
+		out = append(out, Event{Time: e.Time, Type: e.Type, Message: e.Message})
+	}
+	return out
 }
 
 func cronJob(j sdk.CronJob) CronJob {

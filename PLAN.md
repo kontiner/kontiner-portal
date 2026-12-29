@@ -83,11 +83,14 @@ kt setup portal --host portal.lab.example --allow-from 10.0.0.0/8
 | `--allow-from` | Address range that may connect; repeatable. Required on the first install |
 | `--tls-ref` | Secret with `tls.crt` and `tls.key`; self-signed while it is missing |
 | `--master-url` | API address that instances can reach, as for monitoring |
-| `--print` | Print the manifest without applying it |
+| `--volume` | Volume with the users and the activity log, for example a restored one |
+| `--image` | Another image than the pinned release |
+| `--print` | Print the manifest and change nothing |
 
 - **What it does.** Creates the operator certificate and stores it as a Secret,
   creates the volume, applies the `portal` Box, and waits until it is ready. It
-  then prints the address, the `admin` user, and the first password.
+  then prints the address, the `admin` user, and, on a terminal, the first
+  password. Elsewhere it prints the command that reads it, to keep it out of logs.
 - **Safe to run again.** Settings, users, and the certificate are kept, and
   nothing restarts when nothing changed. It replaces a certificate that expires
   within 60 days, and upgrades the portal to the version that this `kt` release
@@ -95,7 +98,8 @@ kt setup portal --host portal.lab.example --allow-from 10.0.0.0/8
 - **Traefik is required.** The command stops with a clear message if
   `kt setup traefik` has not been run.
 - **Monitoring is optional.** Without `kt setup monitoring`, everything works
-  except usage history, whose place says how to turn it on. The two commands can
+  except usage history, whose place says how to turn it on: an operator shares
+  Prometheus with the portal by name, which this command never does by itself. The two commands can
   be run in either order.
 - **Removing it.** `kt delete box portal` removes the portal and keeps its volume.
   The certificate is then revoked with `kt master user revoke`.
@@ -152,7 +156,7 @@ biggest schedule risk.
 
 - **Default user.** When there are no users, the portal creates `admin` with a
   random password and writes it to a file on its volume. `kt setup portal` reads
-  and prints it; `kt exec` can read it too. The log shows only the file's path,
+  it and prints it on a terminal; `kt exec` can read it too. The log shows only the file's path,
   because logs are shipped to Loki. The
   first sign-in must change the password, which deletes the file.
 - **Passwords.** At least 12 characters, common ones rejected, hashed with
@@ -278,7 +282,7 @@ the instance's Secrets and environment. The agents of plugins are left out.
 
 The portal checks fixed rules itself, with limits that `admin` can change:
 
-- A node stops reporting, or its disk is over 85% full.
+- A node stops reporting for 5 minutes, or its disk is over 85% full.
 - A workload has too few ready instances for 5 minutes.
 - An instance's RAM is over 90% of its limit, or it was killed for running out of
   memory.

@@ -31,3 +31,13 @@ it('ignores an answer that comes after the page has moved on', async () => {
 	await loading;
 	expect(p.data).toBeUndefined();
 });
+
+it('ignores an answer to an earlier request that comes last', async () => {
+	const answers: ((data: string) => void)[] = [];
+	const p = new Polled(() => new Promise<string>((resolve) => answers.push(resolve)));
+	const loads = [p.load(), p.load()];
+	answers[1]('page 2');
+	answers[0]('page 1');
+	await Promise.all(loads);
+	expect(p.data).toBe('page 2');
+});

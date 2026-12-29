@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"flag"
 	"io"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -24,20 +26,23 @@ func TestListenOnlyOnLoopback(t *testing.T) {
 }
 
 func TestRunRefusesBadOptions(t *testing.T) {
-	for _, v := range []string{"PORTAL_SERVER", "PORTAL_CREDENTIALS", "PORTAL_DATA", "PORTAL_PROMETHEUS"} {
+	for _, v := range []string{"PORTAL_SERVER", "PORTAL_CREDENTIALS", "PORTAL_DATA", "PORTAL_PROMETHEUS", "PORTAL_HOST", "PORTAL_ALLOW_FROM"} {
 		t.Setenv(v, "")
 	}
 	dir := t.TempDir()
 	master := []string{"--data", dir, "--server", "https://127.0.0.1:1", "--credentials"}
 	for want, args := range map[string][]string{
-		"--data is":    {},
-		"--server and": {"--data", dir},
-		"loopback":     append(slices.Clone(master), "x", "--listen", "0.0.0.0:0"),
-		"exclude each": append(slices.Clone(master), "x", "--in-box", "--listen", "127.0.0.1:0"),
-		"--prometheus": append(slices.Clone(master), "x", "--prometheus", "127.0.0.1:9090"),
-		"no such file": append(slices.Clone(master), t.TempDir()),
-		"usage":        {"--data", dir, "reset-password"},
-		"no such user": {"--data", dir, "reset-password", "ghost"},
+		"--data is":       {},
+		"--server and":    {"--data", dir},
+		"loopback":        append(slices.Clone(master), "x", "--listen", "0.0.0.0:0"),
+		"exclude each":    append(slices.Clone(master), "x", "--in-box", "--listen", "127.0.0.1:0"),
+		"--prometheus":    append(slices.Clone(master), "x", "--prometheus", "127.0.0.1:9090"),
+		"need each other": append(slices.Clone(master), "x", "--in-box", "--host", "portal.example.com"),
+		"and --in-box":    append(slices.Clone(master), "x", "--host", "portal.example.com", "--allow-from", "10.0.0.0/8"),
+		"address range":   append(slices.Clone(master), "x", "--in-box", "--host", "portal.example.com", "--allow-from", "10.0.0.0/8", "--allow-from", "x"),
+		"no such file":    append(slices.Clone(master), t.TempDir()),
+		"usage":           {"--data", dir, "reset-password"},
+		"no such user":    {"--data", dir, "reset-password", "ghost"},
 	} {
 		if err := run(context.Background(), args, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("run(%q) = %v, want an error with %q", args, err, want)
@@ -115,5 +120,57 @@ func TestUsageSource(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%q %q: %s, not %s", c.env, c.args, got, c.want)
 		}
+	}
+}
+
+func TestFirstPassword(t *testing.T) {
+	dir := t.TempDir()
+	database, users, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := users.FirstAdmin(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	args := []string{"--data", dir, "first-password"}
+	if err := run(t.Context(), args, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := users.SignIn(t.Context(), "admin", strings.TrimSuffix(out.String(), "\n"), "127.0.0.1"); err != nil {
+		t.Errorf("%q: %v", out.String(), err)
+	}
+	if _, err := users.ResetPassword(t.Context(), "admin"); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(dir + "/first-admin-password")
+	if err := run(t.Context(), args, &out, io.Discard); err == nil || !strings.Contains(err.Error(), "already") {
+		t.Errorf("after the change: %v", err)
+	}
+}
+
+func TestExpiry(t *testing.T) {
+	srv := httptest.NewUnstartedServer(nil)
+	srv.StartTLS()
+	defer srv.Close()
+	file := t.TempDir() + "/client.crt"
+	for _, c := range []struct {
+		raw []byte
+		ok  bool
+	}{
+		{pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), true},
+		{pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")}), false},
+		{[]byte("x"), false},
+	} {
+		if err := os.WriteFile(file, c.raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if at, err := expiry(file); (err == nil) != c.ok || c.ok && !at.Equal(srv.Certificate().NotAfter) {
+			t.Errorf("%.30q: %v %v", c.raw, at, err)
+		}
+	}
+	if _, err := expiry(file + "x"); err == nil {
+		t.Error("no file, but no error")
 	}
 }

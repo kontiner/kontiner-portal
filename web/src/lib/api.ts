@@ -1,3 +1,6 @@
+import type { Page } from './page.ts';
+import type { Order } from './sort.ts';
+
 /** One row of GET /api/boxes. */
 export interface Box {
 	name: string;
@@ -101,6 +104,15 @@ export interface BoxDetail extends Box {
 	services: Service[];
 	ingresses: Ingress[];
 	volumes: Volume[];
+	/** At most 10, newest first. */
+	events: BoxEvent[];
+}
+
+export interface BoxEvent {
+	time: string;
+	/** '' from a master too old to say. */
+	type: string;
+	message: string;
 }
 
 export interface Instance {
@@ -367,7 +379,19 @@ export interface ManifestPreview {
 	token: string;
 }
 
-export const previewManifest = (manifest: string) => call<ManifestPreview>('POST', '/api/manifest/preview', { manifest });
+/** The desired revision of a Box as a manifest, with the values of variables and files. */
+export interface LoadedManifest {
+	box: string;
+	revision: number;
+	manifest: string;
+}
+
+/** Loads the manifest of a Box to edit it. The activity log says who did. */
+export const loadManifest = (box: string) => call<LoadedManifest>('POST', `/api/boxes/${encodeURIComponent(box)}/manifest`);
+
+/** Refused with box_changed when the Box is no longer as it was loaded. */
+export const previewManifest = (manifest: string, loaded?: { box: string; revision: number }) =>
+	call<ManifestPreview>('POST', '/api/manifest/preview', { manifest, loaded });
 
 /** Applies what was previewed, if the Box is still at that revision. */
 export const applyManifest = (manifest: string, { box, revision, token }: ManifestPreview) =>
@@ -449,6 +473,53 @@ export const deleteInstance = (box: string, workload: string, id: string) =>
 		`/api/boxes/${encodeURIComponent(box)}/workloads/${encodeURIComponent(workload)}/instances/${encodeURIComponent(id)}`
 	);
 
+/** Where an instance can go, and what that takes. */
+export interface MigrationPlan {
+	instance: string;
+	node: string;
+	/** Why it cannot be migrated now, wherever to. */
+	blocked?: string;
+	/** It stops before the new one starts, for as long as its volumes take to copy. */
+	downtime: boolean;
+	volumes: { name: string; usedBytes?: number; limitBytes?: number; unlimited?: boolean }[];
+	/** Every other node; reason is why it cannot take the instance. */
+	targets: { node: string; reason?: string }[];
+}
+
+/** How far a migration is. */
+export interface Migration {
+	operation: string;
+	phase: string;
+	done: boolean;
+	/** Why it failed or was aborted, and where the instance and its volumes are now. */
+	reason?: string;
+	instance: string;
+	from: string;
+	to: string;
+	stage: string;
+	newInstance?: string;
+	/** Runs on `from` again after a failure. */
+	restarted?: string;
+	/** How often the volumes were sent, from 1. */
+	attempt: number;
+	volumes: { name: string; sizeBytes: number; sentBytes: number; verified: boolean }[];
+}
+
+const migrationOf = (box: string, instance: string) => `/api/boxes/${encodeURIComponent(box)}/instances/${encodeURIComponent(instance)}/migration`;
+
+export const getMigrationPlan = (box: string, instance: string, signal?: AbortSignal) =>
+	call<MigrationPlan>('GET', migrationOf(box, instance), undefined, signal);
+
+/** Moves an instance, with its volumes, to a node. */
+export const migrateInstance = (box: string, instance: string, node: string) =>
+	call<{ operation: string }>('POST', migrationOf(box, instance), { node });
+
+export const getMigration = (box: string, operation: string, signal?: AbortSignal) =>
+	call<Migration>('GET', `/api/boxes/${encodeURIComponent(box)}/migrations/${encodeURIComponent(operation)}`, undefined, signal);
+
+export const abortMigration = (box: string, operation: string) =>
+	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/migrations/${encodeURIComponent(operation)}/abort`);
+
 /** Returns a Box to an earlier revision, if it is still at `revision`. */
 export const rollBack = (box: string, to: number, revision: number) =>
 	call<{ operation: string }>('POST', `/api/boxes/${encodeURIComponent(box)}/rollback`, { to, revision });
@@ -474,6 +545,20 @@ export const getOperation = (box: string, id: string, signal?: AbortSignal) =>
 
 export const signIn = (name: string, password: string) =>
 	send<User>('POST', '/api/session', { name, password });
+
+/** What one new worker needs to join the cluster. The token is a secret: it stays out of storage and URLs. */
+export interface JoinToken {
+	token: string;
+	/** From now. */
+	validSeconds: number;
+	caSha256: string;
+	/** The master's, such as 0.1.62. */
+	version: string;
+	/** The master, as the portal reaches it. */
+	server: string;
+}
+
+export const createJoinToken = () => call<JoinToken>('POST', '/api/nodes/join-token');
 
 /** Keeps new instances off a node; those that run there stay. */
 export const cordonNode = (node: string) => call<void>('POST', `/api/nodes/${encodeURIComponent(node)}/cordon`);
@@ -568,9 +653,47 @@ export const signOut = () => call<void>('DELETE', '/api/session');
 export const changePassword = (current: string, next: string) =>
 	call<User>('POST', '/api/password', { current, new: next });
 
-export async function listBoxes(signal?: AbortSignal): Promise<Box[]> {
-	return (await call<{ items: Box[] }>('GET', '/api/boxes', undefined, signal)).items;
+export interface BoxQuery {
+	/** Part of a name. */
+	search?: string;
+	order?: Order;
+	page?: number;
 }
+
+export interface BoxPage extends Page {
+	items: Box[];
+	/** How many Boxes the user may see, without the search. */
+	all: number;
+}
+
+/** One page of the Boxes: the server searches, sorts, and cuts. */
+export function listBoxes({ search, order, page }: BoxQuery = {}, signal?: AbortSignal): Promise<BoxPage> {
+	const q = new URLSearchParams();
+	if (search) q.set('search', search);
+	if (order) q.set('sort', order.column);
+	if (order?.down) q.set('down', 'true');
+	if (page && page > 1) q.set('page', String(page));
+	return call<BoxPage>('GET', `/api/boxes${q.size ? `?${q}` : ''}`, undefined, signal);
+}
+
+/** The Boxes in a user's list that do not exist now. */
+export const missingBoxes = async (user: string) =>
+	(await call<{ items: string[] }>('GET', `/api/users/${encodeURIComponent(user)}/missing-boxes`)).items;
+
+/** One of a node's instances that have not ended. */
+export interface NodeInstance {
+	id: string;
+	box: string;
+	/** One of these is set. */
+	workload?: string;
+	cronJob?: string;
+	phase: string;
+	ready: boolean;
+	stopping: boolean;
+}
+
+export const listNodeInstances = (node: string, page: number, signal?: AbortSignal) =>
+	call<Page & { items: NodeInstance[] }>('GET', `/api/nodes/${encodeURIComponent(node)}/instances?page=${page}`, undefined, signal);
 
 export const getBox = (name: string, signal?: AbortSignal) =>
 	call<BoxDetail>('GET', `/api/boxes/${encodeURIComponent(name)}`, undefined, signal);
@@ -691,6 +814,74 @@ export const getLogs = (box: string, instance: string, cursor: string, signal?: 
 	);
 export const listNodes = async (signal?: AbortSignal) =>
 	(await call<{ items: Node[] }>('GET', '/api/nodes', undefined, signal)).items;
+
+/** The certificate that the portal itself uses on the cluster. */
+export interface Certificate {
+	expires: string;
+	/** It is time to renew it. */
+	renew: boolean;
+	expired: boolean;
+}
+
+export const getCertificate = (signal?: AbortSignal) => call<Certificate>('GET', '/api/certificate', undefined, signal);
+
+/** A problem that goes on now. */
+export interface Alert {
+	id: string;
+	kind: 'node_silent' | 'node_disk' | 'certificate' | 'workload_ready' | 'workload_memory' | 'rollout_failed' | 'workload_oom';
+	/** NODE, BOX, BOX/WORKLOAD, or portal. */
+	target: string;
+	detail: string;
+	startedAt: string;
+}
+
+export interface MailServer {
+	/** '' is off. */
+	host: string;
+	port: number;
+	security: 'starttls' | 'tls' | 'none';
+	user: string;
+	from: string;
+	to: string[];
+}
+
+export interface AlertSettings {
+	silentMinutes: number;
+	diskPercent: number;
+	certificateDays: number;
+	readyMinutes: number;
+	memoryPercent: number;
+	mail: MailServer;
+	hasPassword: boolean;
+	/** Only the host: the rest of the address can hold a key. '' is off. */
+	webhookHost: string;
+}
+
+export type Channel = 'email' | 'webhook';
+
+export interface Alerts {
+	active: Alert[];
+	settings: AlertSettings;
+	/** Why a channel cannot deliver now. */
+	problems: Partial<Record<Channel, string>>;
+}
+
+export interface AlertChange {
+	silentMinutes: number;
+	diskPercent: number;
+	certificateDays: number;
+	readyMinutes: number;
+	memoryPercent: number;
+	mail: MailServer;
+	/** null keeps the current one, as for webhook. */
+	password: string | null;
+	webhook: string | null;
+}
+
+export const getAlerts = (signal?: AbortSignal) => call<Alerts>('GET', '/api/alerts', undefined, signal);
+export const saveAlerts = (change: AlertChange) => call<AlertSettings>('PUT', '/api/alerts/settings', change);
+/** Sends a test by every channel; '' means that it was sent. */
+export const testAlerts = async () => (await call<{ channels: Partial<Record<Channel, string>> }>('POST', '/api/alerts/test')).channels;
 
 export async function listUsers(signal?: AbortSignal): Promise<Account[]> {
 	return (await call<{ items: Account[] }>('GET', '/api/users', undefined, signal)).items;

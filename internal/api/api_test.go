@@ -18,6 +18,7 @@ type fakeCluster struct {
 	nodes     []sdk.Node
 	workloads []sdk.WorkloadSummary
 	instances []sdk.Instance
+	cronJobs  []sdk.CronJob
 	// Each fails one list.
 	workloadsErr, instancesErr error
 	boxes                      []sdk.BoxSummary
@@ -41,7 +42,7 @@ func (f fakeCluster) ListInstances(context.Context) ([]sdk.Instance, error) {
 	return f.instances, errors.Join(f.err, f.instancesErr)
 }
 
-func (f fakeCluster) ListCronJobs(context.Context) ([]sdk.CronJob, error)  { return nil, f.err }
+func (f fakeCluster) ListCronJobs(context.Context) ([]sdk.CronJob, error)  { return f.cronJobs, f.err }
 func (f fakeCluster) ListServices(context.Context) ([]sdk.Service, error)  { return nil, f.err }
 func (f fakeCluster) ListIngresses(context.Context) ([]sdk.Ingress, error) { return nil, f.err }
 func (f fakeCluster) ListVolumes(context.Context) ([]sdk.Volume, error)    { return nil, f.err }
@@ -51,6 +52,9 @@ func (f fakeCluster) CreateVolume(context.Context, string, string) (*sdk.VolumeR
 func (f fakeCluster) ListNodes(context.Context) ([]sdk.Node, error) { return f.nodes, f.err }
 func (f fakeCluster) Apply(context.Context, []byte, sdk.ApplyOptions) (*sdk.Result, error) {
 	return nil, &sdk.APIError{Status: 400, Code: "invalid"}
+}
+func (f fakeCluster) GetManifest(context.Context, string) (*sdk.BoxManifest, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
 func (f fakeCluster) PreviewApply(context.Context, []byte) (*sdk.ApplyPreview, error) {
 	return nil, &sdk.APIError{Status: 400, Code: "invalid"}
@@ -88,6 +92,10 @@ func (f fakeCluster) Rollback(context.Context, string, int64, sdk.ActionOptions)
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
 
+func (f fakeCluster) CreateJoinToken(context.Context, time.Duration) (*sdk.JoinToken, error) {
+	return &sdk.JoinToken{}, f.err
+}
+
 func (f fakeCluster) CordonNode(context.Context, string) (*sdk.Node, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
@@ -115,6 +123,23 @@ func (f fakeCluster) DeleteBox(context.Context, string, sdk.ActionOptions) (*sdk
 func (f fakeCluster) DeleteInstance(context.Context, string, sdk.ActionOptions) (*sdk.Result, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
+
+func (f fakeCluster) MigrationTargets(context.Context, string) (*sdk.MigrationPlan, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
+func (f fakeCluster) MigrateInstance(context.Context, string, string, sdk.ActionOptions) (*sdk.Result, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
+func (f fakeCluster) GetMigration(context.Context, string) (*sdk.Migration, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
+func (f fakeCluster) AbortOperation(context.Context, string, string) (*sdk.Operation, error) {
+	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
+}
+
 func (f fakeCluster) OperationResult(context.Context, string) (*sdk.Result, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
@@ -160,7 +185,7 @@ func TestListBoxes(t *testing.T) {
 		LastOperationPhase: "Failed", Instances: 2, Ready: 1, UpdatedAt: at}}}, app)
 	w := get(h, "GET", "/api/boxes", "localhost:8080")
 	want := `{"items":[{"name":"shop","revision":4,"lastSucceededRevision":3,"lastOperationPhase":"Failed","instances":2,"ready":1,"updatedAt":"2026-12-25T07:03:27Z",` +
-		`"cpu":{"used":0,"partial":false,"requested":0,"limit":0},"memory":{"used":0,"partial":false,"requested":0,"limit":0}}]}`
+		`"cpu":{"used":0,"partial":false,"requested":0,"limit":0},"memory":{"used":0,"partial":false,"requested":0,"limit":0}}],"total":1,"page":1,"pageSize":50,"all":1}`
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
 		t.Errorf("%d %s\nwant %s", w.Code, w.Body, want)
 	}
@@ -168,7 +193,7 @@ func TestListBoxes(t *testing.T) {
 		t.Errorf("Cache-Control %q", w.Header().Get("Cache-Control"))
 	}
 	// No Boxes is an empty list, not null.
-	if w = get(handler(t, fakeCluster{}, app), "GET", "/api/boxes", "localhost"); strings.TrimSpace(w.Body.String()) != `{"items":[]}` {
+	if w = get(handler(t, fakeCluster{}, app), "GET", "/api/boxes", "localhost"); strings.TrimSpace(w.Body.String()) != `{"items":[],"total":0,"page":1,"pageSize":50,"all":0}` {
 		t.Errorf("empty: %s", w.Body)
 	}
 }

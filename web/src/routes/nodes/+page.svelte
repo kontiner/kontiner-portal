@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from 'bits-ui';
 	import Dialog from '#lib/Dialog.svelte';
+	import JoinForm from '#lib/JoinForm.svelte';
 	import NodeUsageCell from '#lib/NodeUsageCell.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
@@ -30,6 +31,7 @@
 	});
 
 	let creating = $state(false);
+	let adding = $state(false);
 </script>
 
 <svelte:head><title>Nodes · Kontiner Portal</title></svelte:head>
@@ -38,6 +40,9 @@
 	<p class="text-sm">Only users who may see every Box can see the nodes.</p>
 {:else}
 	<div class="flex flex-wrap justify-end gap-3">
+		{#if nodes.data && session.user?.role === 'admin'}
+			<Button.Root onclick={() => (adding = true)} class={button}>Add node</Button.Root>
+		{/if}
 		{#if nodes.data?.length && session.user?.role === 'admin'}
 			<Button.Root onclick={() => (creating = true)} class={button}>Create volume</Button.Root>
 		{/if}
@@ -45,6 +50,9 @@
 	</div>
 	<Dialog bind:open={creating} title="Create a volume">
 		<VolumeForm {nodes} onclose={() => (creating = false)} />
+	</Dialog>
+	<Dialog bind:open={adding} title="Add a node">
+		<JoinForm {nodes} onclose={() => (adding = false)} />
 	</Dialog>
 	<Problem problem={nodes.problem} loadedAt={nodes.data && nodes.loadedAt} />
 	{#if nodes.data}

@@ -13,9 +13,11 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/savana-id/kontiner/sdk"
 
+	"github.com/savana-id/kontiner-portal/internal/alerts"
 	"github.com/savana-id/kontiner-portal/internal/audit"
 	"github.com/savana-id/kontiner-portal/internal/auth"
 	"github.com/savana-id/kontiner-portal/internal/prometheus"
@@ -42,6 +44,7 @@ type Cluster interface {
 	DeleteConfigAt(ctx context.Context, box, name, version string) error
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
 	Apply(ctx context.Context, manifest []byte, o sdk.ApplyOptions) (*sdk.Result, error)
+	GetManifest(ctx context.Context, box string) (*sdk.BoxManifest, error)
 	PreviewApply(ctx context.Context, manifest []byte) (*sdk.ApplyPreview, error)
 	Scale(ctx context.Context, box, workload string, replicas int, o sdk.PatchOptions) (*sdk.Result, error)
 	SetImage(ctx context.Context, box, workload, image string, o sdk.PatchOptions) (*sdk.Result, error)
@@ -50,12 +53,17 @@ type Cluster interface {
 	Exec(ctx context.Context, instance string, command []string, o sdk.ExecOptions) (*sdk.ExecResult, error)
 	StartSession(ctx context.Context, instance string, command []string, o sdk.SessionOptions) (*sdk.Session, error)
 	DeleteBox(ctx context.Context, box string, o sdk.ActionOptions) (*sdk.Result, error)
+	CreateJoinToken(ctx context.Context, ttl time.Duration) (*sdk.JoinToken, error)
 	CordonNode(ctx context.Context, node string) (*sdk.Node, error)
 	UncordonNode(ctx context.Context, node string) (*sdk.Node, error)
 	PreviewDrain(ctx context.Context, node string) (*sdk.DrainPreview, error)
 	DrainNode(ctx context.Context, node string, o sdk.DrainOptions) (*sdk.DrainStatus, error)
 	GetDrain(ctx context.Context, node string) (*sdk.DrainStatus, error)
 	Rollback(ctx context.Context, box string, toRevision int64, o sdk.ActionOptions) (*sdk.Result, error)
+	MigrationTargets(ctx context.Context, instance string) (*sdk.MigrationPlan, error)
+	MigrateInstance(ctx context.Context, instance, node string, o sdk.ActionOptions) (*sdk.Result, error)
+	GetMigration(ctx context.Context, operation string) (*sdk.Migration, error)
+	AbortOperation(ctx context.Context, id, reason string) (*sdk.Operation, error)
 	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
 }
 
@@ -66,11 +74,16 @@ type Config struct {
 	Auth    *auth.Service
 	Log     audit.Log
 	History *prometheus.Source // of the usage history; can be nil
+	Public  *Public            // nil when only this computer opens the portal
+	Expires time.Time          // of the portal's own certificate
+	Alerts  *alerts.Service
+	Server  string // the URL of the master
 }
 
 type server struct {
 	Config
 	checks     checks
+	boxes      boxCache
 	previewKey []byte
 }
 
@@ -105,6 +118,7 @@ func (s *server) routes() []route {
 		{"POST /api/manifest", operators, s.applyManifest},
 		{"GET /api/boxes", viewers, s.listBoxes},
 		{"GET /api/boxes/{box}", viewers, s.getBox},
+		{"POST /api/boxes/{box}/manifest", operators, s.loadManifest},
 		{"GET /api/boxes/{box}/workloads/{workload}", viewers, s.getWorkload},
 		{"POST /api/boxes/{box}/workloads/{workload}/scale", operators, s.scale},
 		{"POST /api/boxes/{box}/workloads/{workload}/image", operators, s.setImage},
@@ -129,6 +143,10 @@ func (s *server) routes() []route {
 		{"POST /api/boxes/{box}/instances/{instance}/command", admins, s.runCommand},
 		{"GET /api/boxes/{box}/instances/{instance}/terminal", admins, s.terminal},
 		{"GET /api/boxes/{box}/instances/{instance}/logs", viewers, s.logs},
+		{"GET /api/boxes/{box}/instances/{instance}/migration", admins, s.migrationTargets},
+		{"POST /api/boxes/{box}/instances/{instance}/migration", admins, s.migrate},
+		{"GET /api/boxes/{box}/migrations/{operation}", admins, s.getMigration},
+		{"POST /api/boxes/{box}/migrations/{operation}/abort", admins, s.abortMigration},
 		{"GET /api/boxes/{box}/revisions", viewers, s.history},
 		{"GET /api/boxes/{box}/comparison", viewers, s.compare},
 		{"GET /api/boxes/{box}/usage", viewers, s.boxUsage},
@@ -137,6 +155,8 @@ func (s *server) routes() []route {
 		{"GET /api/boxes/{box}/volumes/{volume}/usage", viewers, s.volumeUsage},
 		{"GET /api/nodes", unlimited, s.listNodes},
 		{"GET /api/nodes/{node}/usage", unlimited, s.nodeUsage},
+		{"GET /api/nodes/{node}/instances", unlimited, s.nodeInstances},
+		{"POST /api/nodes/join-token", admins, s.joinToken},
 		{"POST /api/nodes/{node}/cordon", admins, s.cordon},
 		{"POST /api/nodes/{node}/uncordon", admins, s.uncordon},
 		{"GET /api/nodes/{node}/drain", admins, s.drainStatus},
@@ -144,12 +164,17 @@ func (s *server) routes() []route {
 		{"POST /api/nodes/{node}/drain", admins, s.drain},
 		{"POST /api/volumes", admins, s.createVolume},
 		{"GET /api/volumes/{volume}", admins, s.volumeStatus},
+		{"GET /api/certificate", admins, s.certificate},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},
+		{"GET /api/users/{name}/missing-boxes", admins, s.missingBoxes},
 		{"PUT /api/users/{name}", admins, s.changeUser},
 		{"DELETE /api/users/{name}", admins, s.deleteUser},
 		{"POST /api/users/{name}/password", admins, s.resetPassword},
 		{"GET /api/activity", admins, s.activity},
+		{"GET /api/alerts", admins, s.getAlerts},
+		{"PUT /api/alerts/settings", admins, s.setAlerts},
+		{"POST /api/alerts/test", admins, s.testAlerts},
 	}
 }
 
@@ -165,13 +190,12 @@ func New(cfg Config) http.Handler {
 		writeError(w, http.StatusNotFound, "not_found", "no such API route")
 	})
 	mux.Handle("/", webApp(cfg.App))
-	return protect(mux)
+	return protect(cfg.Public, mux)
 }
 
-// protect adds the headers every response needs, and refuses a request whose
-// Host is not this computer, so that a website cannot point its own name at
-// 127.0.0.1 and call the portal through the user's browser.
-func protect(next http.Handler) http.Handler {
+// protect adds the headers every response needs, and refuses a request that
+// Public.admit does not let in.
+func protect(public *Public, next http.Handler) http.Handler {
 	// Refuses changes sent by another website's page. The cookies are also
 	// SameSite=Strict.
 	csrf := http.NewCrossOriginProtection()
@@ -184,8 +208,9 @@ func protect(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
-		if !localHost(r.Host) {
-			writeError(w, http.StatusForbidden, "forbidden", "open the portal at localhost or 127.0.0.1")
+		r, refused := public.admit(r)
+		if refused != "" {
+			writeError(w, http.StatusForbidden, "forbidden", refused)
 			return
 		}
 		next.ServeHTTP(w, r)
