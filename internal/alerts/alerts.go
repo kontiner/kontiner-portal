@@ -85,6 +85,7 @@ type Service struct {
 	short   map[string]time.Time // since when a workload has too few ready instances
 	kills   map[string]time.Time // when a kill of a workload was last seen
 	logs    map[string]string    // killNote by instance
+	ooms    map[string]string    // the instance of the last kill that the master listed, by workload
 
 	mu       sync.Mutex
 	delivery map[string]*delivery // by channel
@@ -100,7 +101,7 @@ type delivery struct {
 // portal's certificate does.
 func New(db *sql.DB, cluster Cluster, expires time.Time) *Service {
 	s := &Service{db: db, cluster: cluster, expires: expires, now: time.Now, delivery: map[string]*delivery{},
-		kills: map[string]time.Time{}, logs: map[string]string{},
+		kills: map[string]time.Time{}, logs: map[string]string{}, ooms: map[string]string{},
 		send: map[string]func(context.Context, Settings, Message) error{Email: sendEmail, Webhook: sendWebhook}}
 	s.settled = s.now().Add(settle)
 	return s

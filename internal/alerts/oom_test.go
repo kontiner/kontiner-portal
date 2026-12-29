@@ -124,3 +124,54 @@ func TestOutOfMemoryManyLogs(t *testing.T) {
 		}
 	}
 }
+
+// The master lists a kill also when it replaced the instance before a check.
+func TestOutOfMemoryListedByMaster(t *testing.T) {
+	l := newLab(t)
+	const start, end = "started workload_oom shop/web", "ended workload_oom shop/web"
+	oom := func(id string, ago time.Duration) {
+		l.web(1, "Ready")
+		l.nodes.workloads[0].LastOOM = &sdk.OOMKill{Instance: id, Node: "w1", ReportedAt: l.at.Add(-ago)}
+	}
+	oom("old", quiet)
+	l.want("a kill from long before the portal started")
+	oom("web-7", 5*time.Second)
+	l.want("a new one, already replaced", start)
+	if a, _ := l.Active(t.Context()); len(a) != 1 || a[0].Detail != "Instance web-7 was killed: out of memory." {
+		t.Errorf("detail: %+v", a)
+	}
+	oom("web-7", 20*time.Second)
+	l.want("the same one")
+	l.restart()
+	l.pass(settle)
+	oom("web-7", settle)
+	l.want("the same one after a restart")
+	oom("web-8", 0)
+	l.want("another one while it goes on")
+	l.pass(quiet - time.Second)
+	oom("web-8", quiet-time.Second)
+	l.want("not long enough ago")
+	l.pass(time.Second)
+	oom("web-8", quiet)
+	l.want("quiet", end)
+	l.pass(time.Hour)
+	oom("web-8", quiet+time.Hour)
+	l.want("it stays listed")
+	oom("web-9", 2*time.Hour)
+	l.want("the master's clock is behind", start)
+	l.pass(quiet)
+	oom("web-9", 2*time.Hour+quiet)
+	l.want("quiet again", end)
+	oom("web-10", -time.Hour)
+	l.want("the master's clock is ahead", start)
+}
+
+// A kill while the portal was down is told once it is up.
+func TestOutOfMemoryWhilePortalWasDown(t *testing.T) {
+	l := newLab(t)
+	l.restart()
+	l.pass(settle)
+	l.web(1, "Ready")
+	l.nodes.workloads[0].LastOOM = &sdk.OOMKill{Instance: "web-7", ReportedAt: l.at.Add(-2 * time.Minute)}
+	l.want("two minutes ago", "started workload_oom shop/web")
+}

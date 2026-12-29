@@ -18,8 +18,9 @@ const (
 )
 
 // outOfMemory looks for instances that were killed for using too much memory.
-// Only the log of a failed instance says so. The master soon forgets one that it
-// replaces, so a kill can go by unseen; it keeps the runs of CronJobs.
+// The master lists the last kill of each workload, also after it replaced the
+// instance. The log of a failed instance says so too: that is all there is for
+// the runs of CronJobs, and for a master or a worker that is too old.
 func (s *Service) outOfMemory(ctx context.Context, st state, going map[key]Alert, now time.Time) map[key]finding {
 	workloads := map[string]sdk.WorkloadSummary{}
 	for _, wl := range st.workloads {
@@ -37,6 +38,11 @@ func (s *Service) outOfMemory(ctx context.Context, st state, going map[key]Alert
 			continue
 		}
 		of[name] = append(of[name], in)
+	}
+	for name := range s.ooms {
+		if _, ok := workloads[name]; !ok {
+			delete(s.ooms, name)
+		}
 	}
 	for id := range s.logs {
 		if !listed[id] {
@@ -69,6 +75,10 @@ func (s *Service) outOfMemory(ctx context.Context, st state, going map[key]Alert
 			}
 			unread = unread || !known
 		}
+		if detail := s.listedKill(name, workloads[name].LastOOM, now); detail != "" {
+			out[k] = finding{bad: true, detail: detail}
+			return
+		}
 		a, on := going[k]
 		if !on || unread {
 			return
@@ -97,6 +107,32 @@ func (s *Service) outOfMemory(ctx context.Context, st state, going map[key]Alert
 		}
 	}
 	return out
+}
+
+// listedKill describes the last kill of a workload if it was not long ago. That
+// goes by the master's clock, so one that was not listed at the check before is
+// always new.
+func (s *Service) listedKill(name string, last *sdk.OOMKill, now time.Time) string {
+	id := ""
+	if last != nil {
+		id = last.Instance
+	}
+	before, known := s.ooms[name]
+	s.ooms[name] = id
+	if last == nil {
+		return ""
+	}
+	at := last.ReportedAt
+	if known && before != id || at.After(now) {
+		at = now
+	}
+	if at.After(s.kills[name]) {
+		s.kills[name] = at
+	}
+	if now.Sub(s.kills[name]) >= quiet {
+		return ""
+	}
+	return "Instance " + id + " was " + killed + "."
 }
 
 // killNote returns what the log of an ended instance says about a kill, "" for

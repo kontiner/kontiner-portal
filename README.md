@@ -124,7 +124,7 @@ The Alerts page, for admins, shows the problems that go on now and sets the limi
 | Out of memory | an instance was killed for using too much memory | all instances are ready and 10 minutes passed without another kill; for a CronJob, its next run succeeded |
 | Certificate expires | the portal's certificate expires within 60 days | it was renewed with `kt setup portal` |
 
-What the portal cannot know never ends an alert: a silent node, a value that was not measured, or a master that is down. The memory of CronJob runs is not checked, as the master does not list their limits. Memory includes the file cache, as in the limit itself. **A kill for running out of memory can go unnoticed**: only the log of the failed instance tells it, and the master forgets an instance as soon as it replaces it. It keeps the runs of CronJobs.
+What the portal cannot know never ends an alert: a silent node, a value that was not measured, or a master that is down. The memory of CronJob runs is not checked, as the master does not list their limits. Memory includes the file cache, as in the limit itself. A kill for running out of memory is known from the master, also when it has replaced the instance. **With a Kontiner master or worker that is too old for that, it can go unnoticed**: then only the log of the failed instance tells it, until it is replaced.
 
 - One message when a problem starts and one when it ends, by email (SMTP) and to a webhook. Only problems that start after a channel is set up are sent to it.
 - A message that cannot be delivered is tried again for a day, in order. If the connection breaks just as the receiver accepts a message, it can arrive twice, with the same `id` (webhook) or `Message-ID` (email).
