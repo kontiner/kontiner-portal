@@ -144,7 +144,9 @@ The webhook gets a POST with JSON. `event` is `started`, `ended`, or `test`; `ki
 
 ## Release
 
-A tag `vX.Y.Z` builds the image for amd64 and arm64, and publishes it as `ghcr.io/savana-id/kontiner-portal:X.Y.Z` with its provenance. Make the package public after the first one. Then set the version in Kontiner's `internal/portal`, so that `kt setup portal` installs it.
+Each merge to `main` is tagged and released by itself, if it has something to release: a `feat:` commit raises the minor version, `fix:` or `perf:` the patch version, and a breaking change (`feat!:`) the major version, or the minor one before 1.0. Other commits alone, such as `docs:` or `ci:`, release nothing. A tag can also be pushed by hand, for example for a pre-release.
+
+A tag `vX.Y.Z` builds the image for amd64 and arm64, and publishes it as `ghcr.io/savana-id/kontiner-portal:X.Y.Z` with its provenance. Then set the version in Kontiner's `internal/portal`, so that `kt setup portal` installs it.
 
 ## Develop
 
