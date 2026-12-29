@@ -17,6 +17,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
+	"github.com/savana-id/kontiner-portal/internal/alerts"
 	"github.com/savana-id/kontiner-portal/internal/audit"
 	"github.com/savana-id/kontiner-portal/internal/auth"
 	"github.com/savana-id/kontiner-portal/internal/prometheus"
@@ -69,6 +70,7 @@ type Config struct {
 	History *prometheus.Source // of the usage history; can be nil
 	Public  *Public            // nil when only this computer opens the portal
 	Expires time.Time          // of the portal's own certificate
+	Alerts  *alerts.Service
 }
 
 type server struct {
@@ -154,6 +156,9 @@ func (s *server) routes() []route {
 		{"DELETE /api/users/{name}", admins, s.deleteUser},
 		{"POST /api/users/{name}/password", admins, s.resetPassword},
 		{"GET /api/activity", admins, s.activity},
+		{"GET /api/alerts", admins, s.getAlerts},
+		{"PUT /api/alerts/settings", admins, s.setAlerts},
+		{"POST /api/alerts/test", admins, s.testAlerts},
 	}
 }
 

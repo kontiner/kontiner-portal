@@ -702,6 +702,58 @@ export interface Certificate {
 
 export const getCertificate = (signal?: AbortSignal) => call<Certificate>('GET', '/api/certificate', undefined, signal);
 
+/** A problem that goes on now. */
+export interface Alert {
+	id: string;
+	kind: 'node_silent' | 'node_disk';
+	/** The node. */
+	target: string;
+	detail: string;
+	startedAt: string;
+}
+
+export interface MailServer {
+	/** '' is off. */
+	host: string;
+	port: number;
+	security: 'starttls' | 'tls' | 'none';
+	user: string;
+	from: string;
+	to: string[];
+}
+
+export interface AlertSettings {
+	silentMinutes: number;
+	diskPercent: number;
+	mail: MailServer;
+	hasPassword: boolean;
+	/** Only the host: the rest of the address can hold a key. '' is off. */
+	webhookHost: string;
+}
+
+export type Channel = 'email' | 'webhook';
+
+export interface Alerts {
+	active: Alert[];
+	settings: AlertSettings;
+	/** Why a channel cannot deliver now. */
+	problems: Partial<Record<Channel, string>>;
+}
+
+export interface AlertChange {
+	silentMinutes: number;
+	diskPercent: number;
+	mail: MailServer;
+	/** null keeps the current one, as for webhook. */
+	password: string | null;
+	webhook: string | null;
+}
+
+export const getAlerts = (signal?: AbortSignal) => call<Alerts>('GET', '/api/alerts', undefined, signal);
+export const saveAlerts = (change: AlertChange) => call<AlertSettings>('PUT', '/api/alerts/settings', change);
+/** Sends a test by every channel; '' means that it was sent. */
+export const testAlerts = async () => (await call<{ channels: Partial<Record<Channel, string>> }>('POST', '/api/alerts/test')).channels;
+
 export async function listUsers(signal?: AbortSignal): Promise<Account[]> {
 	return (await call<{ items: Account[] }>('GET', '/api/users', undefined, signal)).items;
 }

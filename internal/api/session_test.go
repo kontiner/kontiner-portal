@@ -20,6 +20,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
+	"github.com/savana-id/kontiner-portal/internal/alerts"
 	"github.com/savana-id/kontiner-portal/internal/audit"
 	"github.com/savana-id/kontiner-portal/internal/auth"
 	"github.com/savana-id/kontiner-portal/internal/db"
@@ -103,7 +104,7 @@ func newPortalAt(t *testing.T, cluster Cluster, now func() time.Time) *portal {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Cluster: cluster, App: app, Auth: users, Log: audit.Log{DB: d}}
+	cfg := Config{Cluster: cluster, App: app, Auth: users, Log: audit.Log{DB: d}, Alerts: alerts.New(d, cluster)}
 	srv := httptest.NewTLSServer(New(cfg))
 	t.Cleanup(srv.Close)
 	return &portal{t, srv, cfg}
@@ -195,6 +196,9 @@ var routeAccess = map[string][]string{
 	"POST /api/volumes":                   {"admin"},
 	"GET /api/volumes/{volume}":           {"admin"},
 	"GET /api/certificate":                {"admin"},
+	"GET /api/alerts":                     {"admin"},
+	"PUT /api/alerts/settings":            {"admin"},
+	"POST /api/alerts/test":               {"admin"},
 	"GET /api/users":                      {"admin"},
 	"POST /api/users":                     {"admin"},
 	"PUT /api/users/{name}":               {"admin"},

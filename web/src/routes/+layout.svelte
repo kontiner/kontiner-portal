@@ -13,6 +13,7 @@
 	const pages = [
 		{ path: '/', name: 'Boxes', shown: () => true },
 		{ path: '/nodes', name: 'Nodes', shown: seesNodes },
+		{ path: '/alerts', name: 'Alerts', shown: isAdmin },
 		{ path: '/users', name: 'Users', shown: isAdmin },
 		{ path: '/activity', name: 'Activity', shown: isAdmin }
 	];

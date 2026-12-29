@@ -282,7 +282,8 @@ the instance's Secrets and environment. The agents of plugins are left out.
 
 The portal checks fixed rules itself, with limits that `admin` can change:
 
-- A node stops reporting, or its disk is over 85% full.
+- A node stops reporting for 5 minutes, or its disk is over 85% full. (Done; the
+  rules below are not.)
 - A workload has too few ready instances for 5 minutes.
 - An instance's RAM is over 90% of its limit, or it was killed for running out of
   memory.

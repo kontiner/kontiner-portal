@@ -22,6 +22,7 @@ import (
 
 	"github.com/savana-id/kontiner/sdk"
 
+	"github.com/savana-id/kontiner-portal/internal/alerts"
 	"github.com/savana-id/kontiner-portal/internal/api"
 	"github.com/savana-id/kontiner-portal/internal/audit"
 	"github.com/savana-id/kontiner-portal/internal/auth"
@@ -134,9 +135,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	activity := audit.Log{DB: database}
 	go history.Find(ctx, 30*time.Second, 5*time.Second)
+	warn := alerts.New(database, client)
+	go warn.Run(ctx)
 	go api.Follow(ctx, client, activity, 2*time.Second)
 	srv := &http.Server{
-		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: activity, History: history, Public: public, Expires: expires}),
+		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: activity, History: history, Public: public, Expires: expires, Alerts: warn}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
