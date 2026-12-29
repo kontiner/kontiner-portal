@@ -78,6 +78,7 @@ type Config struct {
 type server struct {
 	Config
 	checks     checks
+	boxes      boxCache
 	previewKey []byte
 }
 
@@ -155,6 +156,7 @@ func (s *server) routes() []route {
 		{"GET /api/certificate", admins, s.certificate},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},
+		{"GET /api/users/{name}/missing-boxes", admins, s.missingBoxes},
 		{"PUT /api/users/{name}", admins, s.changeUser},
 		{"DELETE /api/users/{name}", admins, s.deleteUser},
 		{"POST /api/users/{name}/password", admins, s.resetPassword},

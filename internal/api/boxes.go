@@ -26,57 +26,6 @@ type Box struct {
 	Memory                Usage     `json:"memory"`
 }
 
-// BoxList is the answer of GET /api/boxes.
-type BoxList struct {
-	Items []Box `json:"items"`
-}
-
-func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) {
-	boxes, err := s.Cluster.ListBoxes(r.Context())
-	if err != nil {
-		clusterError(w, r, err)
-		return
-	}
-	// These lists are of every Box.
-	workloads, err := s.Cluster.ListWorkloads(r.Context())
-	if err != nil {
-		clusterError(w, r, err)
-		return
-	}
-	instances, err := s.Cluster.ListInstances(r.Context())
-	if err != nil {
-		clusterError(w, r, err)
-		return
-	}
-	loads := map[string]*load{}
-	for _, b := range boxes {
-		loads[b.Name] = &load{}
-	}
-	type key struct{ box, workload string }
-	known := map[key]bool{}
-	for _, wl := range workloads {
-		if l := loads[wl.Box]; l != nil {
-			known[key{wl.Box, wl.Name}] = true
-			l.workload(wl.Replicas, wl.Requests, wl.Limits)
-		}
-	}
-	for _, in := range instances {
-		if known[key{in.Box, in.Workload}] { // not a CronJob's run
-			loads[in.Box].instance(in)
-		}
-	}
-	out := BoxList{Items: make([]Box, 0, len(boxes))}
-	for _, b := range boxes {
-		if !u.MayUseBox(b.Name) {
-			continue
-		}
-		cpu, memory := loads[b.Name].usage()
-		out.Items = append(out.Items, Box{Name: b.Name, Revision: b.Revision, LastSucceededRevision: b.LastSucceededRevision,
-			LastOperationPhase: b.LastOperationPhase, Instances: b.Instances, Ready: b.Ready, UpdatedAt: b.UpdatedAt, CPU: cpu, Memory: memory})
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
 // BoxDetail is the answer of GET /api/boxes/{box}.
 type BoxDetail struct {
 	Box

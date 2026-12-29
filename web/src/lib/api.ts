@@ -1,3 +1,6 @@
+import type { Page } from './page.ts';
+import type { Order } from './sort.ts';
+
 /** One row of GET /api/boxes. */
 export interface Box {
 	name: string;
@@ -591,9 +594,32 @@ export const signOut = () => call<void>('DELETE', '/api/session');
 export const changePassword = (current: string, next: string) =>
 	call<User>('POST', '/api/password', { current, new: next });
 
-export async function listBoxes(signal?: AbortSignal): Promise<Box[]> {
-	return (await call<{ items: Box[] }>('GET', '/api/boxes', undefined, signal)).items;
+export interface BoxQuery {
+	/** Part of a name. */
+	search?: string;
+	order?: Order;
+	page?: number;
 }
+
+export interface BoxPage extends Page {
+	items: Box[];
+	/** How many Boxes the user may see, without the search. */
+	all: number;
+}
+
+/** One page of the Boxes: the server searches, sorts, and cuts. */
+export function listBoxes({ search, order, page }: BoxQuery = {}, signal?: AbortSignal): Promise<BoxPage> {
+	const q = new URLSearchParams();
+	if (search) q.set('search', search);
+	if (order) q.set('sort', order.column);
+	if (order?.down) q.set('down', 'true');
+	if (page && page > 1) q.set('page', String(page));
+	return call<BoxPage>('GET', `/api/boxes${q.size ? `?${q}` : ''}`, undefined, signal);
+}
+
+/** The Boxes in a user's list that do not exist now. */
+export const missingBoxes = async (user: string) =>
+	(await call<{ items: string[] }>('GET', `/api/users/${encodeURIComponent(user)}/missing-boxes`)).items;
 
 export const getBox = (name: string, signal?: AbortSignal) =>
 	call<BoxDetail>('GET', `/api/boxes/${encodeURIComponent(name)}`, undefined, signal);

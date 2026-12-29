@@ -122,7 +122,7 @@ func TestBoxUsage(t *testing.T) {
 		}
 	}
 	// A limited user gets no other Box's numbers.
-	if got := p.want(p.signIn("shop-viewer"), "GET", "/api/boxes", "", 200); strings.TrimSpace(got) != `{"items":[]}` {
+	if got := p.want(p.signIn("shop-viewer"), "GET", "/api/boxes", "", 200); strings.TrimSpace(got) != `{"items":[],"total":0,"all":0,"page":1,"pageSize":50}` {
 		t.Errorf("limited: %s", got)
 	}
 }

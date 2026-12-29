@@ -2,7 +2,7 @@
 	import { Button } from 'bits-ui';
 	import Dialog from '#lib/Dialog.svelte';
 	import UserForm from '#lib/UserForm.svelte';
-	import { deleteUser, listBoxes, listUsers, resetPassword, type Account } from '#lib/api.ts';
+	import { deleteUser, listUsers, resetPassword, type Account } from '#lib/api.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { button } from '#lib/styles.ts';
 
@@ -12,7 +12,6 @@
 		| { kind: 'password'; name: string; password: string };
 
 	let users = $state<Account[]>();
-	let boxNames = $state<string[]>();
 	let problem = $state('');
 	let step = $state<Step>();
 	let stepProblem = $state('');
@@ -32,13 +31,7 @@
 
 	const message = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong.');
 
-	async function openForm(user?: Account) {
-		boxNames = await listBoxes().then(
-			(boxes) => boxes.map((b) => b.name),
-			() => undefined
-		);
-		step = { kind: 'form', user };
-	}
+	const openForm = (user?: Account) => (step = { kind: 'form', user });
 
 	function ask(kind: 'reset' | 'delete', user: Account) {
 		stepProblem = '';
@@ -140,7 +133,7 @@
 
 <Dialog bind:open={() => step !== undefined, (open) => { if (!open) step = undefined; }} {title}>
 	{#if step?.kind === 'form'}
-		<UserForm user={step.user} {boxNames} onsaved={saved} oncancel={() => (step = undefined)} />
+		<UserForm user={step.user} onsaved={saved} oncancel={() => (step = undefined)} />
 	{:else if step?.kind === 'password'}
 		<div class="flex flex-col gap-4 text-sm">
 			<p>Give this password to {step.name}. It is shown only now, and must be changed at the next sign-in.</p>

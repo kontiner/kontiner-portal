@@ -29,7 +29,7 @@ it('refreshes an expired access token once for calls at the same moment', async 
 		'GET /api/boxes': [noSession, noSession, [200, { items: [] }]],
 		'POST /api/session/refresh': [[200, user]]
 	});
-	expect(await Promise.all([listBoxes(), listBoxes()])).toEqual([[], []]);
+	expect(await Promise.all([listBoxes(), listBoxes()])).toEqual([{ items: [] }, { items: [] }]);
 	expect(calls.filter((c) => c.startsWith('POST'))).toHaveLength(1);
 	expect(ended).not.toHaveBeenCalled();
 });
@@ -53,6 +53,14 @@ it('keeps the session when the refresh fails for another reason', async () => {
 it('knows when nobody is signed in', async () => {
 	portal({ 'GET /api/session': [noSession], 'POST /api/session/refresh': [noSession] });
 	expect(await getSession()).toBeNull();
+});
+
+it('asks for one page of the Boxes', async () => {
+	const path = 'GET /api/boxes?search=a%26b&sort=cpu&down=true&page=3';
+	portal({ [path]: [[200, { items: [] }]], 'GET /api/boxes?sort=name': [[200, { items: [] }]] });
+	await listBoxes({ search: 'a&b', order: { column: 'cpu', down: true }, page: 3 });
+	await listBoxes({ search: '', order: { column: 'name', down: false }, page: 1 });
+	expect(calls).toEqual([path, 'GET /api/boxes?sort=name']);
 });
 
 it('asks for the usage of one thing', () => {

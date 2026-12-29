@@ -204,6 +204,7 @@ var routeAccess = map[string][]string{
 	"POST /api/users":                     {"admin"},
 	"PUT /api/users/{name}":               {"admin"},
 	"DELETE /api/users/{name}":            {"admin"},
+	"GET /api/users/{name}/missing-boxes": {"admin"},
 	"POST /api/users/{name}/password":     {"admin"},
 	"GET /api/activity":                   {"admin"},
 }

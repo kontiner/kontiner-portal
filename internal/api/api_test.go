@@ -164,7 +164,7 @@ func TestListBoxes(t *testing.T) {
 		LastOperationPhase: "Failed", Instances: 2, Ready: 1, UpdatedAt: at}}}, app)
 	w := get(h, "GET", "/api/boxes", "localhost:8080")
 	want := `{"items":[{"name":"shop","revision":4,"lastSucceededRevision":3,"lastOperationPhase":"Failed","instances":2,"ready":1,"updatedAt":"2026-12-25T07:03:27Z",` +
-		`"cpu":{"used":0,"partial":false,"requested":0,"limit":0},"memory":{"used":0,"partial":false,"requested":0,"limit":0}}]}`
+		`"cpu":{"used":0,"partial":false,"requested":0,"limit":0},"memory":{"used":0,"partial":false,"requested":0,"limit":0}}],"total":1,"all":1,"page":1,"pageSize":50}`
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
 		t.Errorf("%d %s\nwant %s", w.Code, w.Body, want)
 	}
@@ -172,7 +172,7 @@ func TestListBoxes(t *testing.T) {
 		t.Errorf("Cache-Control %q", w.Header().Get("Cache-Control"))
 	}
 	// No Boxes is an empty list, not null.
-	if w = get(handler(t, fakeCluster{}, app), "GET", "/api/boxes", "localhost"); strings.TrimSpace(w.Body.String()) != `{"items":[]}` {
+	if w = get(handler(t, fakeCluster{}, app), "GET", "/api/boxes", "localhost"); strings.TrimSpace(w.Body.String()) != `{"items":[],"total":0,"all":0,"page":1,"pageSize":50}` {
 		t.Errorf("empty: %s", w.Body)
 	}
 }
