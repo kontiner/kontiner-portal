@@ -37,6 +37,10 @@
 
 	// A Box in the user's list stays in it when it does not exist now.
 	const choices = $derived([...new Set([...(boxNames ?? []), ...(start?.boxes ?? [])])].sort());
+	let search = $state('');
+	const shown = $derived(choices.filter((b) => b.includes(search.trim().toLowerCase())));
+	// Not bind:group, which forgets a Box whose checkbox goes away.
+	const choose = (box: string, on: boolean) => (boxes = on ? [...boxes, box] : boxes.filter((b) => b !== box));
 	const endsSession = $derived(
 		start !== undefined && !start.disabled && (role !== start.role || disabled)
 	);
@@ -88,17 +92,32 @@
 				<input type="radio" name="limited" value={true} bind:group={limited} /> Only these
 			</label>
 			{#if limited}
+				{#if choices.length}
+					<div class="mt-1 ml-6 flex items-center gap-3">
+						<!-- Enter must not save the form. -->
+						<input
+							type="search"
+							bind:value={search}
+							onkeydown={(e) => e.key === 'Enter' && e.preventDefault()}
+							placeholder="Search Boxes"
+							aria-label="Search Boxes"
+							autocomplete="off"
+							class={field}
+						/>
+						<span class="whitespace-nowrap text-stone-500 dark:text-stone-400">{boxes.length} chosen</span>
+					</div>
+				{/if}
 				<div class="mt-1 ml-6 max-h-40 overflow-y-auto">
-					{#each choices as b (b)}
+					{#each shown as b (b)}
 						<label class="flex items-center gap-2 py-0.5">
-							<input type="checkbox" value={b} bind:group={boxes} />
+							<input type="checkbox" checked={boxes.includes(b)} onchange={(e) => choose(b, e.currentTarget.checked)} />
 							{b}
 							{#if boxNames && !boxNames.includes(b)}
 								<span class="text-stone-500 dark:text-stone-400">does not exist now</span>
 							{/if}
 						</label>
 					{:else}
-						<p class="text-stone-500 dark:text-stone-400">There are no Boxes to choose from.</p>
+						<p class="text-stone-500 dark:text-stone-400">{choices.length ? `No Box has “${search.trim()}” in its name.` : 'There are no Boxes to choose from.'}</p>
 					{/each}
 				</div>
 				{#if boxNames === undefined}
