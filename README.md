@@ -121,9 +121,10 @@ The Alerts page, for admins, shows the problems that go on now and sets the limi
 | Too few ready instances | fewer than wanted for 5 minutes in a row | all are ready, or the workload was removed |
 | Memory almost full | an instance uses more than 90% of its memory limit | all instances use 85% of it or less |
 | Rollout failed | the last change of a Box failed | a later change succeeds |
+| Out of memory | an instance was killed for using too much memory | all instances are ready and 10 minutes passed without another kill; for a CronJob, its next run succeeded |
 | Certificate expires | the portal's certificate expires within 60 days | it was renewed with `kt setup portal` |
 
-What the portal cannot know never ends an alert: a silent node, a value that was not measured, or a master that is down. The memory of CronJob runs is not checked, as the master does not list their limits. Memory includes the file cache, as in the limit itself.
+What the portal cannot know never ends an alert: a silent node, a value that was not measured, or a master that is down. The memory of CronJob runs is not checked, as the master does not list their limits. Memory includes the file cache, as in the limit itself. **A kill for running out of memory can go unnoticed**: only the log of the failed instance tells it, and the master forgets an instance as soon as it replaces it. It keeps the runs of CronJobs.
 
 - One message when a problem starts and one when it ends, by email (SMTP) and to a webhook. Only problems that start after a channel is set up are sent to it.
 - A message that cannot be delivered is tried again for a day, in order. If the connection breaks just as the receiver accepts a message, it can arrive twice, with the same `id` (webhook) or `Message-ID` (email).
@@ -134,6 +135,7 @@ The webhook gets a POST with JSON. `event` is `started`, `ended`, or `test`; `ki
 `workload_ready`,
 `workload_memory`,
 `rollout_failed`,
+`workload_oom`,
 `node_silent`, `node_disk`, and `certificate`:
 
 ```json

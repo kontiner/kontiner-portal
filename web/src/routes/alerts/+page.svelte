@@ -97,6 +97,7 @@
 			<li>a workload has had too few ready instances for {settings.readyMinutes} min</li>
 			<li>an instance uses more than {settings.memoryPercent}% of its memory limit</li>
 			<li>a rollout fails</li>
+			<li>an instance was killed for running out of memory; this can go unnoticed when the master replaces it at once</li>
 			<li>the portal's certificate expires within {settings.certificateDays} days</li>
 		</ul>
 		<p class="mt-3 text-sm text-stone-500 dark:text-stone-400">

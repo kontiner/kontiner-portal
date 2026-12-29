@@ -25,6 +25,7 @@ const (
 	WorkloadReady  = "workload_ready"
 	WorkloadMemory = "workload_memory"
 	RolloutFailed  = "rollout_failed"
+	WorkloadOOM    = "workload_oom"
 )
 
 const (
@@ -67,6 +68,7 @@ type Cluster interface {
 	ListWorkloads(ctx context.Context) ([]sdk.WorkloadSummary, error)
 	ListBoxes(ctx context.Context) ([]sdk.BoxSummary, error)
 	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
+	Logs(ctx context.Context, o sdk.LogOptions) (*sdk.Logs, error)
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
 }
 
@@ -81,6 +83,8 @@ type Service struct {
 	// Only Check uses these.
 	settled time.Time            // no alert about the cluster starts before this
 	short   map[string]time.Time // since when a workload has too few ready instances
+	kills   map[string]time.Time // when a kill of a workload was last seen
+	logs    map[string]string    // killNote by instance
 
 	mu       sync.Mutex
 	delivery map[string]*delivery // by channel
@@ -96,6 +100,7 @@ type delivery struct {
 // portal's certificate does.
 func New(db *sql.DB, cluster Cluster, expires time.Time) *Service {
 	s := &Service{db: db, cluster: cluster, expires: expires, now: time.Now, delivery: map[string]*delivery{},
+		kills: map[string]time.Time{}, logs: map[string]string{},
 		send: map[string]func(context.Context, Settings, Message) error{Email: sendEmail, Webhook: sendWebhook}}
 	s.settled = s.now().Add(settle)
 	return s
@@ -161,6 +166,7 @@ func (s *Service) Check(ctx context.Context) error {
 		maps.Copy(found, s.ready(st, set, now))
 		maps.Copy(found, memory(st, set))
 		maps.Copy(found, s.rollouts(ctx, st, going))
+		maps.Copy(found, s.outOfMemory(ctx, st, going, now))
 	}
 	for k, f := range found {
 		a, on := going[k]
@@ -220,8 +226,9 @@ func (st state) gone(a Alert) string {
 		if !slices.ContainsFunc(st.nodes, func(n sdk.Node) bool { return n.Name == a.Target }) {
 			return "The node is no longer in the cluster."
 		}
-	case WorkloadReady, WorkloadMemory:
-		if !slices.ContainsFunc(st.workloads, func(w sdk.WorkloadSummary) bool { return w.Box+"/"+w.Name == a.Target }) {
+	case WorkloadReady, WorkloadMemory, WorkloadOOM:
+		if !slices.ContainsFunc(st.workloads, func(w sdk.WorkloadSummary) bool { return w.Box+"/"+w.Name == a.Target }) &&
+			!slices.ContainsFunc(st.instances, func(in sdk.Instance) bool { return a.Kind == WorkloadOOM && in.Box+"/"+in.Workload == a.Target }) {
 			return "It no longer exists."
 		}
 	case RolloutFailed:

@@ -27,6 +27,7 @@ var names = map[string]string{NodeSilent: "Node %s stopped reporting", NodeDisk:
 	WorkloadReady:  "Workload %s has too few ready instances",
 	WorkloadMemory: "Workload %s is near its memory limit",
 	RolloutFailed:  "The rollout of Box %s failed",
+	WorkloadOOM:    "Workload %s ran out of memory",
 }
 
 // subject and body are the text of an email.
