@@ -21,15 +21,17 @@ type Alerts struct {
 // AlertSettings are the settings without the mail password and without the path
 // of the webhook, which often holds a key.
 type AlertSettings struct {
-	SilentMinutes int         `json:"silentMinutes"`
-	DiskPercent   int         `json:"diskPercent"`
-	Mail          alerts.Mail `json:"mail"` // Password is always ""
-	HasPassword   bool        `json:"hasPassword"`
-	WebhookHost   string      `json:"webhookHost"` // "" when there is none
+	SilentMinutes   int         `json:"silentMinutes"`
+	DiskPercent     int         `json:"diskPercent"`
+	CertificateDays int         `json:"certificateDays"`
+	Mail            alerts.Mail `json:"mail"` // Password is always ""
+	HasPassword     bool        `json:"hasPassword"`
+	WebhookHost     string      `json:"webhookHost"` // "" when there is none
 }
 
 func shownSettings(s alerts.Settings) AlertSettings {
-	out := AlertSettings{SilentMinutes: s.SilentMinutes, DiskPercent: s.DiskPercent, Mail: s.Mail, HasPassword: s.Mail.Password != ""}
+	out := AlertSettings{SilentMinutes: s.SilentMinutes, DiskPercent: s.DiskPercent, CertificateDays: s.CertificateDays,
+		Mail: s.Mail, HasPassword: s.Mail.Password != ""}
 	out.Mail.Password = ""
 	if u, err := url.Parse(s.Webhook); err == nil {
 		out.WebhookHost = u.Host
@@ -72,8 +74,10 @@ func (s *server) setAlerts(w http.ResponseWriter, r *http.Request, u auth.User) 
 		}
 		return where
 	}
-	s.record(r, u.Name, "change alerts", fmt.Sprintf("done: node silent for %d min, disk over %d%%, email %s, webhook %s",
-		set.SilentMinutes, set.DiskPercent, onOff(set.Mail.Host), onOff(shown.WebhookHost)))
+	s.record(r, u.Name, "change alerts", fmt.Sprintf("done: node silent for %d min, disk over %d%%, certificate within %d days, "+
+		"email %s, webhook %s",
+		set.SilentMinutes, set.DiskPercent, set.CertificateDays,
+		onOff(set.Mail.Host), onOff(shown.WebhookHost)))
 	writeJSON(w, http.StatusOK, shown)
 }
 

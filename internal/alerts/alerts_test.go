@@ -23,22 +23,23 @@ import (
 	"github.com/savana-id/kontiner-portal/internal/db"
 )
 
-type fakeNodes struct {
+type fakeCluster struct {
 	nodes []sdk.Node
 	err   error
 }
 
-func (f *fakeNodes) ListNodes(context.Context) ([]sdk.Node, error) { return f.nodes, f.err }
+func (f *fakeCluster) ListNodes(context.Context) ([]sdk.Node, error) { return f.nodes, f.err }
 
 type lab struct {
 	*Service
-	t     *testing.T
-	nodes *fakeNodes
-	at    time.Time
-	sent  []string // channel, event, kind, target
-	ids   []string
-	fail  map[string]error
-	db    *sql.DB
+	t       *testing.T
+	nodes   *fakeCluster
+	at      time.Time
+	sent    []string // channel, event, kind, target
+	ids     []string
+	fail    map[string]error
+	expires time.Time // of the certificate
+	db      *sql.DB
 }
 
 // newLab has a clock of its own and both channels on, which note what they get.
@@ -49,17 +50,18 @@ func newLab(t *testing.T) *lab {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	l := &lab{t: t, nodes: &fakeNodes{}, at: time.Date(2026, 12, 29, 8, 0, 0, 0, time.UTC), fail: map[string]error{}, db: d}
+	l := &lab{t: t, nodes: &fakeCluster{}, at: time.Date(2026, 12, 29, 8, 0, 0, 0, time.UTC), fail: map[string]error{}, db: d}
 	l.restart()
 	hook := "http://hook.example/x"
-	l.save(Change{SilentMinutes: 5, DiskPercent: 85, Webhook: &hook,
-		Mail: Mail{Host: "mail.example", Port: 587, Security: StartTLS, From: "portal@example.com", To: []string{"ops@example.com"}}})
+	l.save(Change{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
+		Webhook: &hook,
+		Mail:    Mail{Host: "mail.example", Port: 587, Security: StartTLS, From: "portal@example.com", To: []string{"ops@example.com"}}})
 	l.pass(settle)
 	return l
 }
 
 func (l *lab) restart() {
-	l.Service = New(l.db, l.nodes)
+	l.Service = New(l.db, l.nodes, l.expires)
 	l.now = func() time.Time { return l.at }
 	l.settled = l.at.Add(settle)
 	for _, c := range []string{Email, Webhook} {
@@ -182,7 +184,8 @@ func TestFullDisk(t *testing.T) {
 func TestOwnLimits(t *testing.T) {
 	l := newLab(t)
 	set, _ := l.Settings(t.Context())
-	l.save(Change{SilentMinutes: 1, DiskPercent: 60, Mail: set.Mail})
+	l.save(Change{SilentMinutes: 1, DiskPercent: 60, CertificateDays: 60,
+		Mail: set.Mail})
 	l.node(time.Minute, 100)
 	l.want("a minute")
 	l.node(time.Minute+time.Second, 100)
@@ -277,14 +280,16 @@ func TestMasterDown(t *testing.T) {
 func TestNoChannels(t *testing.T) {
 	l := newLab(t)
 	none := ""
-	l.save(Change{SilentMinutes: 5, DiskPercent: 85, Webhook: &none})
+	l.save(Change{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
+		Webhook: &none})
 	l.node(0, 990)
 	l.want("nobody to tell")
 	if a, _ := l.Active(t.Context()); len(a) != 1 || a[0].Kind != NodeDisk || a[0].Detail != "The disk is 99.0% full; the limit is 85%." {
 		t.Errorf("the page shows %+v", a)
 	}
 	hook := "https://hook.example/"
-	l.save(Change{SilentMinutes: 5, DiskPercent: 85, Webhook: &hook})
+	l.save(Change{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
+		Webhook: &hook})
 	l.check()
 	if len(l.sent) != 0 {
 		t.Errorf("an old alert was sent to a new channel: %q", l.sent)
@@ -295,7 +300,8 @@ func TestSettings(t *testing.T) {
 	l := newLab(t)
 	str := func(s string) *string { return &s }
 	mail := Mail{Host: "mail.example", Port: 587, Security: StartTLS, User: "portal", From: "portal@example.com", To: []string{"ops@example.com"}}
-	good := Change{SilentMinutes: 5, DiskPercent: 85, Mail: mail, Password: str("dummy-pw")}
+	good := Change{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
+		Mail: mail, Password: str("dummy-pw")}
 	l.save(good)
 	good.Password = nil
 	l.save(good)
@@ -307,6 +313,8 @@ func TestSettings(t *testing.T) {
 		"1441 minutes":                   func(c *Change) { c.SilentMinutes = 1441 },
 		"49 percent":                     func(c *Change) { c.DiskPercent = 49 },
 		"100 percent":                    func(c *Change) { c.DiskPercent = 100 },
+		"0 days":                         func(c *Change) { c.CertificateDays = 0 },
+		"61 days":                        func(c *Change) { c.CertificateDays = 61 },
 		"file as webhook":                func(c *Change) { c.Webhook = str("file:///etc/passwd") },
 		"webhook without a host":         func(c *Change) { c.Webhook = str("https://") },
 		"port":                           func(c *Change) { c.Mail.Port = 0 },

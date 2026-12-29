@@ -12,7 +12,22 @@
 	const alerts = new Polled(getAlerts, 10_000);
 	$effect(() => (isAdmin ? alerts.start() : undefined));
 
-	const titles: Record<Alert['kind'], string> = { node_silent: 'Node stopped reporting', node_disk: 'Disk almost full' };
+	const titles: Record<Alert['kind'], string> = {
+		node_silent: 'Node stopped reporting',
+		node_disk: 'Disk almost full',
+		certificate: 'Certificate expires',
+		workload_ready: 'Too few ready instances',
+		workload_memory: 'Memory almost full',
+		rollout_failed: 'Rollout failed',
+		workload_oom: 'Out of memory'
+	};
+	function href(a: Alert): string {
+		const [box, workload] = a.target.split('/').map(encodeURIComponent);
+		if (a.kind === 'certificate') return '';
+		if (a.kind === 'node_silent' || a.kind === 'node_disk') return `/nodes/${box}`;
+		// Of a CronJob, there is no page of its own.
+		return workload && a.kind !== 'workload_oom' ? `/boxes/${box}/workloads/${workload}` : `/boxes/${box}`;
+	}
 	const channels: Record<Channel, string> = { email: 'Email', webhook: 'Webhook' };
 	const settings = $derived(alerts.data?.settings);
 	const sends = $derived(!!settings && (settings.mail.host !== '' || settings.webhookHost !== ''));
@@ -65,7 +80,7 @@
 			<ul class="mb-6 divide-y divide-stone-100 rounded-lg border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
 				{#each alerts.data.active as a (a.id)}
 					<li class="px-4 py-3">
-						<p class="font-medium wrap-anywhere">{titles[a.kind]}: <a href="/nodes/{encodeURIComponent(a.target)}" class="underline">{a.target}</a></p>
+						<p class="font-medium wrap-anywhere">{titles[a.kind]}: {#if href(a)}<a href={href(a)} class="underline">{a.target}</a>{:else}{a.target}{/if}</p>
 						<p class="wrap-anywhere">{a.detail}</p>
 						<p class="text-stone-500 dark:text-stone-400" title={formatDateTime(a.startedAt)}>Noticed {formatAgo(a.startedAt, alerts.now)}</p>
 					</li>
@@ -75,8 +90,14 @@
 			<p class="mb-6 text-sm">No problems now.</p>
 		{/if}
 		<p class="text-sm text-stone-500 dark:text-stone-400">
-			An alert starts when a node has not reported for more than {settings.silentMinutes} min, or when its disk is more than {settings.diskPercent}% full. While the portal or the
-			master is down, nothing is checked and no alert is sent.
+			An alert starts when:
+		</p>
+		<ul class="mt-1 list-disc pl-5 text-sm text-stone-500 dark:text-stone-400">
+			<li>a node has not reported for more than {settings.silentMinutes} min, or its disk is more than {settings.diskPercent}% full</li>
+			<li>the portal's certificate expires within {settings.certificateDays} days</li>
+		</ul>
+		<p class="mt-3 text-sm text-stone-500 dark:text-stone-400">
+			While the portal is down, nothing is checked. While the master is down, only the certificate is.
 		</p>
 	{:else if !alerts.problem}
 		<p class="text-sm text-stone-500 dark:text-stone-400">Loading…</p>

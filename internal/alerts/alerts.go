@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -17,8 +19,9 @@ import (
 
 // The kinds of alerts.
 const (
-	NodeSilent = "node_silent"
-	NodeDisk   = "node_disk"
+	NodeSilent  = "node_silent"
+	NodeDisk    = "node_disk"
+	Certificate = "certificate"
 )
 
 const (
@@ -37,7 +40,7 @@ const (
 type Alert struct {
 	ID        string    `json:"id"`
 	Kind      string    `json:"kind"`
-	Target    string    `json:"target"` // the node
+	Target    string    `json:"target"` // NODE, BOX, BOX/WORKLOAD, or portal
 	Detail    string    `json:"detail"`
 	StartedAt time.Time `json:"startedAt"`
 }
@@ -55,19 +58,21 @@ type Message struct {
 	At        time.Time `json:"at"`
 }
 
-// Nodes lists the cluster's nodes.
-type Nodes interface {
+// Cluster is what the alerts need from the master. *sdk.Client implements it.
+type Cluster interface {
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
 }
 
 // Service checks the cluster and delivers messages.
 type Service struct {
-	db    *sql.DB
-	nodes Nodes
-	now   func() time.Time
-	send  map[string]func(context.Context, Settings, Message) error // by channel
+	db      *sql.DB
+	cluster Cluster
+	expires time.Time // of the portal's certificate
+	now     func() time.Time
+	send    map[string]func(context.Context, Settings, Message) error // by channel
 
-	settled time.Time // no alert starts before this; only Check uses it
+	// Only Check uses these.
+	settled time.Time // no alert about the cluster starts before this
 
 	mu       sync.Mutex
 	delivery map[string]*delivery // by channel
@@ -79,9 +84,10 @@ type delivery struct {
 	next    time.Time
 }
 
-// New returns a Service that does nothing until Run.
-func New(db *sql.DB, nodes Nodes) *Service {
-	s := &Service{db: db, nodes: nodes, now: time.Now, delivery: map[string]*delivery{},
+// New returns a Service that does nothing until Run. expires is when the
+// portal's certificate does.
+func New(db *sql.DB, cluster Cluster, expires time.Time) *Service {
+	s := &Service{db: db, cluster: cluster, expires: expires, now: time.Now, delivery: map[string]*delivery{},
 		send: map[string]func(context.Context, Settings, Message) error{Email: sendEmail, Webhook: sendWebhook}}
 	s.settled = s.now().Add(settle)
 	return s
@@ -123,14 +129,11 @@ func (s *Service) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ask, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	nodes, err := s.nodes.ListNodes(ask)
+	st, down := s.look(ctx)
 	now := s.now()
-	if err != nil {
-		// The pages show that the master is down. It says nothing about a node.
+	if down != nil {
+		// The pages show that the master is down. It says nothing about the rest.
 		s.settled = now.Add(settle)
-		return nil
 	}
 	active, err := s.Active(ctx)
 	if err != nil {
@@ -140,11 +143,17 @@ func (s *Service) Check(ctx context.Context) error {
 	for _, a := range active {
 		going[key{a.Kind, a.Target}] = a
 	}
-	found := check(nodes, set, now)
+	found := s.certificate(set, now)
+	if found == nil {
+		found = map[key]finding{}
+	}
+	if down == nil {
+		maps.Copy(found, nodes(st.nodes, set, now))
+	}
 	for k, f := range found {
 		a, on := going[k]
 		switch {
-		case !on && f.bad && !now.Before(s.settled):
+		case !on && f.bad && (k.kind == Certificate || !now.Before(s.settled)):
 			err = s.start(ctx, set, Alert{ID: rand.Text(), Kind: k.kind, Target: k.target, Detail: f.detail, StartedAt: now})
 		case on && f.over:
 			err = s.end(ctx, set, a, f.detail, now)
@@ -153,13 +162,12 @@ func (s *Service) Check(ctx context.Context) error {
 			return err
 		}
 	}
-	there := map[string]bool{}
-	for _, n := range nodes {
-		there[n.Name] = true
+	if down != nil {
+		return nil
 	}
 	for _, a := range active {
-		if !there[a.Target] {
-			if err := s.end(ctx, set, a, "The node is no longer in the cluster.", now); err != nil {
+		if gone := st.gone(a); gone != "" {
+			if err := s.end(ctx, set, a, gone, now); err != nil {
 				return err
 			}
 		}
@@ -167,7 +175,32 @@ func (s *Service) Check(ctx context.Context) error {
 	return nil
 }
 
-func check(nodes []sdk.Node, set Settings, now time.Time) map[key]finding {
+// state is what the master says at one check.
+type state struct {
+	nodes []sdk.Node
+}
+
+func (s *Service) look(ctx context.Context) (st state, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if st.nodes, err = s.cluster.ListNodes(ctx); err != nil {
+		return st, err
+	}
+	return st, nil
+}
+
+// gone says that what an alert is about no longer exists, or "".
+func (st state) gone(a Alert) string {
+	switch a.Kind {
+	case NodeSilent, NodeDisk:
+		if !slices.ContainsFunc(st.nodes, func(n sdk.Node) bool { return n.Name == a.Target }) {
+			return "The node is no longer in the cluster."
+		}
+	}
+	return ""
+}
+
+func nodes(nodes []sdk.Node, set Settings, now time.Time) map[key]finding {
 	out := map[key]finding{}
 	for _, n := range nodes {
 		if n.LastHeartbeat.IsZero() {

@@ -27,10 +27,11 @@ const (
 
 // Settings are what an admin can change.
 type Settings struct {
-	SilentMinutes int    `json:"silentMinutes"`
-	DiskPercent   int    `json:"diskPercent"`
-	Mail          Mail   `json:"mail"`    // off without a host
-	Webhook       string `json:"webhook"` // the URL, which may hold a key; "" is off
+	SilentMinutes   int    `json:"silentMinutes"`
+	DiskPercent     int    `json:"diskPercent"`
+	CertificateDays int    `json:"certificateDays"`
+	Mail            Mail   `json:"mail"`    // off without a host
+	Webhook         string `json:"webhook"` // the URL, which may hold a key; "" is off
 }
 
 // Mail is the mail server and who gets the messages.
@@ -45,7 +46,8 @@ type Mail struct {
 }
 
 // Defaults apply until an admin saves other settings.
-var Defaults = Settings{SilentMinutes: 5, DiskPercent: 85, Mail: Mail{Port: 587, Security: StartTLS, To: []string{}}}
+var Defaults = Settings{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
+	Mail: Mail{Port: 587, Security: StartTLS, To: []string{}}}
 
 // ErrInvalid is why settings are refused, as a sentence for the admin.
 type ErrInvalid string
@@ -71,6 +73,9 @@ func (s *Settings) check() error {
 	}
 	if s.DiskPercent < 50 || s.DiskPercent > 99 {
 		return ErrInvalid("Give 50 to 99 percent for a full disk.")
+	}
+	if s.CertificateDays < 1 || s.CertificateDays > 60 { // kt setup portal renews it no sooner
+		return ErrInvalid("Give 1 to 60 days for the certificate.")
 	}
 	if s.Webhook != "" {
 		u, err := url.Parse(s.Webhook)
@@ -132,11 +137,12 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 // Change are new settings. A nil Password or Webhook keeps the current one,
 // which the page never gets to see.
 type Change struct {
-	SilentMinutes int     `json:"silentMinutes"`
-	DiskPercent   int     `json:"diskPercent"`
-	Mail          Mail    `json:"mail"` // Password is ignored
-	Password      *string `json:"password"`
-	Webhook       *string `json:"webhook"`
+	SilentMinutes   int     `json:"silentMinutes"`
+	DiskPercent     int     `json:"diskPercent"`
+	CertificateDays int     `json:"certificateDays"`
+	Mail            Mail    `json:"mail"` // Password is ignored
+	Password        *string `json:"password"`
+	Webhook         *string `json:"webhook"`
 }
 
 // Save stores new settings.
@@ -145,7 +151,8 @@ func (s *Service) Save(ctx context.Context, c Change) (Settings, error) {
 	if err != nil {
 		return old, err
 	}
-	set := Settings{SilentMinutes: c.SilentMinutes, DiskPercent: c.DiskPercent, Mail: c.Mail, Webhook: old.Webhook}
+	set := Settings{SilentMinutes: c.SilentMinutes, DiskPercent: c.DiskPercent, CertificateDays: c.CertificateDays,
+		Mail: c.Mail, Webhook: old.Webhook}
 	if set.Mail.To == nil {
 		set.Mail.To = []string{}
 	}

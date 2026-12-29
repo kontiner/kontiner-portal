@@ -104,7 +104,7 @@ func newPortalAt(t *testing.T, cluster Cluster, now func() time.Time) *portal {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Cluster: cluster, App: app, Auth: users, Log: audit.Log{DB: d}, Alerts: alerts.New(d, cluster)}
+	cfg := Config{Cluster: cluster, App: app, Auth: users, Log: audit.Log{DB: d}, Alerts: alerts.New(d, cluster, time.Time{})}
 	srv := httptest.NewTLSServer(New(cfg))
 	t.Cleanup(srv.Close)
 	return &portal{t, srv, cfg}

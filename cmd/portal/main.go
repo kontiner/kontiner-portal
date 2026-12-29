@@ -135,7 +135,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	activity := audit.Log{DB: database}
 	go history.Find(ctx, 30*time.Second, 5*time.Second)
-	warn := alerts.New(database, client)
+	warn := alerts.New(database, client, expires)
 	go warn.Run(ctx)
 	go api.Follow(ctx, client, activity, 2*time.Second)
 	srv := &http.Server{

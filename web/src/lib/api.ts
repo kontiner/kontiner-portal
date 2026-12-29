@@ -705,8 +705,8 @@ export const getCertificate = (signal?: AbortSignal) => call<Certificate>('GET',
 /** A problem that goes on now. */
 export interface Alert {
 	id: string;
-	kind: 'node_silent' | 'node_disk';
-	/** The node. */
+	kind: 'node_silent' | 'node_disk' | 'certificate' | 'workload_ready' | 'workload_memory' | 'rollout_failed' | 'workload_oom';
+	/** NODE, BOX, BOX/WORKLOAD, or portal. */
 	target: string;
 	detail: string;
 	startedAt: string;
@@ -725,6 +725,7 @@ export interface MailServer {
 export interface AlertSettings {
 	silentMinutes: number;
 	diskPercent: number;
+	certificateDays: number;
 	mail: MailServer;
 	hasPassword: boolean;
 	/** Only the host: the rest of the address can hold a key. '' is off. */
@@ -743,6 +744,7 @@ export interface Alerts {
 export interface AlertChange {
 	silentMinutes: number;
 	diskPercent: number;
+	certificateDays: number;
 	mail: MailServer;
 	/** null keeps the current one, as for webhook. */
 	password: string | null;

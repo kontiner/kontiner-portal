@@ -22,7 +22,9 @@ import (
 // tlsConfig trusts the system's certificates; tests replace it.
 var tlsConfig = func(host string) *tls.Config { return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12} }
 
-var names = map[string]string{NodeSilent: "Node %s stopped reporting", NodeDisk: "The disk of node %s is almost full"}
+var names = map[string]string{NodeSilent: "Node %s stopped reporting", NodeDisk: "The disk of node %s is almost full",
+	Certificate: "The certificate of the %s expires",
+}
 
 // subject and body are the text of an email.
 func (m Message) subject() string {
