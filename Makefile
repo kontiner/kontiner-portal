@@ -1,10 +1,12 @@
 PORT ?= 8080
 
-.PHONY: dev build web image import volume secret deploy password open check test clean
+.PHONY: dev build web image images import volume secret deploy password open check test clean
 
 # The web app is embedded in the binary, so it is built first.
+VERSION ?= dev
+GO_BUILD = CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$(VERSION)"
 build: web
-	CGO_ENABLED=0 go build -o bin/portal ./cmd/portal
+	$(GO_BUILD) -o bin/portal ./cmd/portal
 
 # Runs the portal here, on http://127.0.0.1:8080, against the current context
 # of kt and as its identity. Its users and log are kept in .dev.
@@ -20,8 +22,14 @@ dev: build
 
 # The image as a file for kt image import, so no registry is needed.
 image: build
-	docker build -t kontiner-portal:local .
+	cp bin/portal "bin/portal-$$(go env GOARCH)"
+	docker build --build-arg "TARGETARCH=$$(go env GOARCH)" -t kontiner-portal:local .
 	docker save -o bin/portal.tar kontiner-portal:local
+
+# What the image needs for each architecture; the release workflow packs them.
+images: web
+	GOARCH=amd64 $(GO_BUILD) -o bin/portal-amd64 ./cmd/portal
+	GOARCH=arm64 $(GO_BUILD) -o bin/portal-arm64 ./cmd/portal
 
 # To run the portal in a Box, as README.md explains. These use the current
 # context of kt.

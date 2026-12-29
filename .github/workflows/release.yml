@@ -1,0 +1,79 @@
+name: Release
+
+# Publishes the image for amd64 and arm64 for a tag vMAJOR.MINOR.PATCH, or
+# vX.Y.Z-rc.N for a pre-release. kt setup portal pins one of these versions, so
+# there is no tag "latest", and a version is never published twice.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the release
+      packages: write # push the image
+      id-token: write # sign build provenance
+      attestations: write
+    env:
+      TAG: ${{ github.ref_name }}
+      IMAGE: ghcr.io/${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: make check
+      - name: Build the binaries
+        run: make images VERSION="${TAG#v}"
+      - name: Try the image
+        run: |
+          docker build --build-arg TARGETARCH=amd64 -t try .
+          test "$(docker run try version)" = "${TAG#v}"
+      - name: Sign in to the registry
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Refuse to replace a version
+        run: |
+          if docker manifest inspect "$IMAGE:${TAG#v}" >/dev/null 2>&1; then
+            echo "$IMAGE:${TAG#v} exists already" >&2
+            exit 1
+          fi
+      - name: Push the image
+        id: push
+        run: |
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --push --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=${TAG#v}" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --metadata-file meta.json -t "$IMAGE:${TAG#v}" .
+          echo "digest=$(jq -r '."containerimage.digest"' meta.json)" >> "$GITHUB_OUTPUT"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Publish the release
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          pre=
+          case "$TAG" in *-*) pre=--prerelease ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag $pre \
+            --title "Kontiner Portal $TAG" --notes "Image: \`$IMAGE:${TAG#v}@$DIGEST\` (amd64, arm64)"

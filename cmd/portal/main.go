@@ -28,6 +28,9 @@ import (
 	"github.com/savana-id/kontiner-portal/web"
 )
 
+// version is set by make build VERSION=X.Y.Z, as in the release.
+var version = "dev"
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -61,6 +64,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	})
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if fs.NArg() == 1 && fs.Arg(0) == "version" {
+		fmt.Fprintln(stdout, version)
+		return nil
 	}
 	if *data == "" {
 		return errors.New("--data is required")
@@ -126,7 +133,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
-	log.Printf("portal: listening on http://%s", ln.Addr())
+	log.Printf("portal: version %s, listening on http://%s", version, ln.Addr())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	select {
