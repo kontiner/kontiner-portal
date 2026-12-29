@@ -11,6 +11,7 @@
 	let silentMinutes = $state(start.silentMinutes);
 	let diskPercent = $state(start.diskPercent);
 	let certificateDays = $state(start.certificateDays);
+	let readyMinutes = $state(start.readyMinutes);
 	let email = $state(start.mail.host !== '');
 	let mail = $state({ ...start.mail });
 	let to = $state(start.mail.to.join(', '));
@@ -29,6 +30,7 @@
 				silentMinutes,
 				diskPercent,
 				certificateDays,
+				readyMinutes,
 				mail: { ...mail, host: email ? mail.host.trim() : '', from: mail.from.trim(), user: mail.user.trim(), to: to.split(/[\s,]+/).filter(Boolean) },
 				password: password === '' ? null : password,
 				webhook: !useWebhook ? '' : webhook.trim() === '' ? null : webhook.trim()
@@ -51,6 +53,10 @@
 		<Label.Root for="disk" class="mb-1 block">A node's disk is fuller than (percent)</Label.Root>
 		<input id="disk" type="number" min="50" max="99" step="1" required bind:value={diskPercent} class={field} />
 		<p class="mt-1 text-stone-500 dark:text-stone-400">It ends at {diskPercent - 2}% or less, so that a disk at the limit does not send message after message.</p>
+	</div>
+	<div>
+		<Label.Root for="ready" class="mb-1 block">A workload has too few ready instances for (minutes)</Label.Root>
+		<input id="ready" type="number" min="1" max="1440" step="1" required bind:value={readyMinutes} class={field} />
 	</div>
 	<div>
 		<Label.Root for="certificate" class="mb-1 block">The portal's certificate expires within (days)</Label.Root>

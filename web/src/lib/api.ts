@@ -726,6 +726,7 @@ export interface AlertSettings {
 	silentMinutes: number;
 	diskPercent: number;
 	certificateDays: number;
+	readyMinutes: number;
 	mail: MailServer;
 	hasPassword: boolean;
 	/** Only the host: the rest of the address can hold a key. '' is off. */
@@ -745,6 +746,7 @@ export interface AlertChange {
 	silentMinutes: number;
 	diskPercent: number;
 	certificateDays: number;
+	readyMinutes: number;
 	mail: MailServer;
 	/** null keeps the current one, as for webhook. */
 	password: string | null;

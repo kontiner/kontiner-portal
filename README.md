@@ -118,6 +118,7 @@ The Alerts page, for admins, shows the problems that go on now and sets the limi
 |---|---|---|
 | Node stopped reporting | no report for more than 5 minutes | it reports again, or was removed |
 | Disk almost full | more than 85% full | 2 points below the limit, so 83% or less |
+| Too few ready instances | fewer than wanted for 5 minutes in a row | all are ready, or the workload was removed |
 | Certificate expires | the portal's certificate expires within 60 days | it was renewed with `kt setup portal` |
 
 
@@ -127,6 +128,7 @@ The Alerts page, for admins, shows the problems that go on now and sets the limi
 - The mail password and the webhook address are in the portal's database, readable for its owner only, and in its backups. The API does not return them.
 
 The webhook gets a POST with JSON. `event` is `started`, `ended`, or `test`; `kind` is one of
+`workload_ready`,
 `node_silent`, `node_disk`, and `certificate`:
 
 ```json

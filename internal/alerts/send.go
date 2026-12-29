@@ -23,7 +23,8 @@ import (
 var tlsConfig = func(host string) *tls.Config { return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12} }
 
 var names = map[string]string{NodeSilent: "Node %s stopped reporting", NodeDisk: "The disk of node %s is almost full",
-	Certificate: "The certificate of the %s expires",
+	Certificate:   "The certificate of the %s expires",
+	WorkloadReady: "Workload %s has too few ready instances",
 }
 
 // subject and body are the text of an email.

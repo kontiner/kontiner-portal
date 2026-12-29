@@ -19,9 +19,10 @@ import (
 
 // The kinds of alerts.
 const (
-	NodeSilent  = "node_silent"
-	NodeDisk    = "node_disk"
-	Certificate = "certificate"
+	NodeSilent    = "node_silent"
+	NodeDisk      = "node_disk"
+	Certificate   = "certificate"
+	WorkloadReady = "workload_ready"
 )
 
 const (
@@ -60,6 +61,8 @@ type Message struct {
 
 // Cluster is what the alerts need from the master. *sdk.Client implements it.
 type Cluster interface {
+	ListInstances(ctx context.Context) ([]sdk.Instance, error)
+	ListWorkloads(ctx context.Context) ([]sdk.WorkloadSummary, error)
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
 }
 
@@ -72,7 +75,8 @@ type Service struct {
 	send    map[string]func(context.Context, Settings, Message) error // by channel
 
 	// Only Check uses these.
-	settled time.Time // no alert about the cluster starts before this
+	settled time.Time            // no alert about the cluster starts before this
+	short   map[string]time.Time // since when a workload has too few ready instances
 
 	mu       sync.Mutex
 	delivery map[string]*delivery // by channel
@@ -134,6 +138,7 @@ func (s *Service) Check(ctx context.Context) error {
 	if down != nil {
 		// The pages show that the master is down. It says nothing about the rest.
 		s.settled = now.Add(settle)
+		s.short = nil // nobody saw whether it went on
 	}
 	active, err := s.Active(ctx)
 	if err != nil {
@@ -149,6 +154,7 @@ func (s *Service) Check(ctx context.Context) error {
 	}
 	if down == nil {
 		maps.Copy(found, nodes(st.nodes, set, now))
+		maps.Copy(found, s.ready(st, set, now))
 	}
 	for k, f := range found {
 		a, on := going[k]
@@ -177,13 +183,21 @@ func (s *Service) Check(ctx context.Context) error {
 
 // state is what the master says at one check.
 type state struct {
-	nodes []sdk.Node
+	nodes     []sdk.Node
+	instances []sdk.Instance
+	workloads []sdk.WorkloadSummary
 }
 
 func (s *Service) look(ctx context.Context) (st state, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if st.nodes, err = s.cluster.ListNodes(ctx); err != nil {
+		return st, err
+	}
+	if st.instances, err = s.cluster.ListInstances(ctx); err != nil {
+		return st, err
+	}
+	if st.workloads, err = s.cluster.ListWorkloads(ctx); err != nil {
 		return st, err
 	}
 	return st, nil
@@ -195,6 +209,10 @@ func (st state) gone(a Alert) string {
 	case NodeSilent, NodeDisk:
 		if !slices.ContainsFunc(st.nodes, func(n sdk.Node) bool { return n.Name == a.Target }) {
 			return "The node is no longer in the cluster."
+		}
+	case WorkloadReady:
+		if !slices.ContainsFunc(st.workloads, func(w sdk.WorkloadSummary) bool { return w.Box+"/"+w.Name == a.Target }) {
+			return "It no longer exists."
 		}
 	}
 	return ""

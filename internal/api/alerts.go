@@ -24,6 +24,7 @@ type AlertSettings struct {
 	SilentMinutes   int         `json:"silentMinutes"`
 	DiskPercent     int         `json:"diskPercent"`
 	CertificateDays int         `json:"certificateDays"`
+	ReadyMinutes    int         `json:"readyMinutes"`
 	Mail            alerts.Mail `json:"mail"` // Password is always ""
 	HasPassword     bool        `json:"hasPassword"`
 	WebhookHost     string      `json:"webhookHost"` // "" when there is none
@@ -31,7 +32,8 @@ type AlertSettings struct {
 
 func shownSettings(s alerts.Settings) AlertSettings {
 	out := AlertSettings{SilentMinutes: s.SilentMinutes, DiskPercent: s.DiskPercent, CertificateDays: s.CertificateDays,
-		Mail: s.Mail, HasPassword: s.Mail.Password != ""}
+		ReadyMinutes: s.ReadyMinutes,
+		Mail:         s.Mail, HasPassword: s.Mail.Password != ""}
 	out.Mail.Password = ""
 	if u, err := url.Parse(s.Webhook); err == nil {
 		out.WebhookHost = u.Host
@@ -75,8 +77,10 @@ func (s *server) setAlerts(w http.ResponseWriter, r *http.Request, u auth.User) 
 		return where
 	}
 	s.record(r, u.Name, "change alerts", fmt.Sprintf("done: node silent for %d min, disk over %d%%, certificate within %d days, "+
+		"too few ready for %d min, "+
 		"email %s, webhook %s",
 		set.SilentMinutes, set.DiskPercent, set.CertificateDays,
+		set.ReadyMinutes,
 		onOff(set.Mail.Host), onOff(shown.WebhookHost)))
 	writeJSON(w, http.StatusOK, shown)
 }

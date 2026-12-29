@@ -30,6 +30,7 @@ type Settings struct {
 	SilentMinutes   int    `json:"silentMinutes"`
 	DiskPercent     int    `json:"diskPercent"`
 	CertificateDays int    `json:"certificateDays"`
+	ReadyMinutes    int    `json:"readyMinutes"`
 	Mail            Mail   `json:"mail"`    // off without a host
 	Webhook         string `json:"webhook"` // the URL, which may hold a key; "" is off
 }
@@ -47,7 +48,8 @@ type Mail struct {
 
 // Defaults apply until an admin saves other settings.
 var Defaults = Settings{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
-	Mail: Mail{Port: 587, Security: StartTLS, To: []string{}}}
+	ReadyMinutes: 5,
+	Mail:         Mail{Port: 587, Security: StartTLS, To: []string{}}}
 
 // ErrInvalid is why settings are refused, as a sentence for the admin.
 type ErrInvalid string
@@ -76,6 +78,9 @@ func (s *Settings) check() error {
 	}
 	if s.CertificateDays < 1 || s.CertificateDays > 60 { // kt setup portal renews it no sooner
 		return ErrInvalid("Give 1 to 60 days for the certificate.")
+	}
+	if s.ReadyMinutes < 1 || s.ReadyMinutes > 1440 {
+		return ErrInvalid("Give 1 to 1440 minutes for too few ready instances.")
 	}
 	if s.Webhook != "" {
 		u, err := url.Parse(s.Webhook)
@@ -140,6 +145,7 @@ type Change struct {
 	SilentMinutes   int     `json:"silentMinutes"`
 	DiskPercent     int     `json:"diskPercent"`
 	CertificateDays int     `json:"certificateDays"`
+	ReadyMinutes    int     `json:"readyMinutes"`
 	Mail            Mail    `json:"mail"` // Password is ignored
 	Password        *string `json:"password"`
 	Webhook         *string `json:"webhook"`
@@ -152,7 +158,8 @@ func (s *Service) Save(ctx context.Context, c Change) (Settings, error) {
 		return old, err
 	}
 	set := Settings{SilentMinutes: c.SilentMinutes, DiskPercent: c.DiskPercent, CertificateDays: c.CertificateDays,
-		Mail: c.Mail, Webhook: old.Webhook}
+		ReadyMinutes: c.ReadyMinutes,
+		Mail:         c.Mail, Webhook: old.Webhook}
 	if set.Mail.To == nil {
 		set.Mail.To = []string{}
 	}
