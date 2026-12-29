@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,26 +14,19 @@ import (
 	"github.com/savana-id/kontiner-portal/internal/auth"
 )
 
-const (
-	// boxPage is how many Boxes one answer holds.
-	boxPage = 50
-	// boxesFor is how long one look at every Box serves every user. It costs
-	// the master about a second for 10,000 Boxes, and each open page asks again
-	// every few seconds.
-	boxesFor = 2 * time.Second
-)
+// boxesFor is how long one look at every Box serves every user. It costs the
+// master about a second for 10,000 Boxes, and each open page asks again every
+// few seconds.
+const boxesFor = 2 * time.Second
 
 // BoxList is the answer of
 // GET /api/boxes[?search=TEXT][&sort=COLUMN][&down=true][&page=N].
 type BoxList struct {
 	Items []Box `json:"items"`
-	// Total is how many the search finds, and All how many there are without
-	// it. Both count only what the user may see.
-	Total int `json:"total"`
-	All   int `json:"all"`
-	// Page is from 1. It is the last one when the one asked for is after it.
-	Page     int `json:"page"`
-	PageSize int `json:"pageSize"`
+	// Page counts what the search finds, and All what there is without it.
+	// Both count only what the user may see.
+	Page
+	All int `json:"all"`
 }
 
 // boxOrders compare Boxes by the columns of the table, up. The second result
@@ -105,13 +97,10 @@ func sortBoxes(boxes []Box, column string, down bool) {
 
 func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) {
 	q := r.URL.Query()
-	column, page := cmp.Or(q.Get("sort"), "name"), 1
-	if v := q.Get("page"); v != "" {
-		var err error
-		if page, err = strconv.Atoi(v); err != nil || page < 1 {
-			writeError(w, http.StatusBadRequest, "invalid", "page must be a number from 1.")
-			return
-		}
+	column := cmp.Or(q.Get("sort"), "name")
+	page, ok := pageOf(w, r)
+	if !ok {
+		return
 	}
 	if boxOrders[column] == nil {
 		writeError(w, http.StatusBadRequest, "invalid", "There is no such column to sort by.")
@@ -122,7 +111,7 @@ func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) 
 		clusterError(w, r, err)
 		return
 	}
-	out := BoxList{PageSize: boxPage}
+	var out BoxList
 	// What the user may not see must not count, so it goes first.
 	search, found := strings.ToLower(strings.TrimSpace(q.Get("search"))), []Box{}
 	for _, b := range boxes {
@@ -135,10 +124,7 @@ func (s *server) listBoxes(w http.ResponseWriter, r *http.Request, u auth.User) 
 		}
 	}
 	sortBoxes(found, column, q.Get("down") == "true")
-	out.Total = len(found)
-	out.Page = min(page, max(1, (out.Total+boxPage-1)/boxPage))
-	from := (out.Page - 1) * boxPage
-	out.Items = found[from:min(from+boxPage, out.Total)]
+	out.Items, out.Page = cut(found, page)
 	writeJSON(w, http.StatusOK, out)
 }
 

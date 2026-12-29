@@ -1,7 +1,9 @@
 package api
 
 import (
+	"cmp"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/savana-id/kontiner/sdk"
@@ -109,4 +111,59 @@ func (x *Node) use(n sdk.Node, l *load) {
 	if u.DiskBytes > 0 { // else the worker could not read it, nor what is free
 		x.Disk.Free, x.Disk.Used = &n.FreeDiskBytes, new(max(u.DiskBytes-n.FreeDiskBytes, 0))
 	}
+}
+
+// NodeInstance is one row of a node's instances.
+type NodeInstance struct {
+	ID  string `json:"id"`
+	Box string `json:"box"`
+	// Workload or CronJob, whichever it is an instance or a run of.
+	Workload string `json:"workload,omitempty"`
+	CronJob  string `json:"cronJob,omitempty"`
+	Phase    string `json:"phase"`
+	Ready    bool   `json:"ready"`
+	Stopping bool   `json:"stopping"`
+}
+
+// NodeInstances is the answer of GET /api/nodes/{node}/instances[?page=N]:
+// those that have not ended, by Box and ID.
+type NodeInstances struct {
+	Items []NodeInstance `json:"items"`
+	Page
+}
+
+func (s *server) nodeInstances(w http.ResponseWriter, r *http.Request, _ auth.User) {
+	page, ok := pageOf(w, r)
+	if !ok {
+		return
+	}
+	instances, err := s.Cluster.ListInstances(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	jobs, err := s.Cluster.ListCronJobs(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	isJob := map[[2]string]bool{}
+	for _, j := range jobs {
+		isJob[[2]string{j.Box, j.Name}] = true
+	}
+	all := []NodeInstance{}
+	for _, in := range instances {
+		if in.Node != r.PathValue("node") || slices.Contains(ended, in.Phase) {
+			continue
+		}
+		x := NodeInstance{ID: in.ID, Box: in.Box, Workload: in.Workload, Phase: in.Phase, Ready: in.Ready, Stopping: in.Stopping}
+		if isJob[[2]string{in.Box, in.Workload}] {
+			x.Workload, x.CronJob = "", in.Workload
+		}
+		all = append(all, x)
+	}
+	slices.SortFunc(all, func(a, b NodeInstance) int { return cmp.Or(cmp.Compare(a.Box, b.Box), cmp.Compare(a.ID, b.ID)) })
+	var out NodeInstances
+	out.Items, out.Page = cut(all, page)
+	writeJSON(w, http.StatusOK, out)
 }

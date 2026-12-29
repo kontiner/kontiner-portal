@@ -141,8 +141,8 @@ func TestPagesOf10000Boxes(t *testing.T) {
 	p := newPortal(t, cluster)
 	c := p.signIn("viewer")
 	first := p.boxList(c, "")
-	if len(first.Items) != 50 || first.Total != n || first.All != n || first.Page != 1 || first.PageSize != 50 || first.Items[0].Name != "box-00000" || first.Items[49].Name != "box-00049" {
-		t.Fatalf("first page: %d items, %d %d %d, %s", len(first.Items), first.Total, first.All, first.Page, boxesNamed(first.Items))
+	if len(first.Items) != 50 || first.Total != n || first.All != n || first.Page.Page != 1 || first.PageSize != 50 || first.Items[0].Name != "box-00000" || first.Items[49].Name != "box-00049" {
+		t.Fatalf("first page: %d items, %d %d %d, %s", len(first.Items), first.Total, first.All, first.Page.Page, boxesNamed(first.Items))
 	}
 	for _, q := range []struct {
 		query              string
@@ -160,8 +160,8 @@ func TestPagesOf10000Boxes(t *testing.T) {
 		{"?search=none&page=3", 0, 0, 1, ""},
 	} {
 		l := p.boxList(c, q.query)
-		if len(l.Items) != q.items || l.Total != q.total || l.All != n || l.Page != q.page || q.items > 0 && l.Items[0].Name != q.first {
-			t.Errorf("%s: %d items of %d, page %d, %s", q.query, len(l.Items), l.Total, l.Page, boxesNamed(l.Items[:min(1, len(l.Items))]))
+		if len(l.Items) != q.items || l.Total != q.total || l.All != n || l.Page.Page != q.page || q.items > 0 && l.Items[0].Name != q.first {
+			t.Errorf("%s: %d items of %d, page %d, %s", q.query, len(l.Items), l.Total, l.Page.Page, boxesNamed(l.Items[:min(1, len(l.Items))]))
 		}
 	}
 	for _, bad := range []string{"?page=0", "?page=-1", "?page=x", "?page=1e9", "?sort=memory%3B", "?sort=digest"} {

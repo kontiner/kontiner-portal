@@ -3,6 +3,7 @@
 	import { Button } from 'bits-ui';
 	import CordonForm from '#lib/CordonForm.svelte';
 	import Dialog from '#lib/Dialog.svelte';
+	import NodeInstances from '#lib/NodeInstances.svelte';
 	import NodeUsageCell from '#lib/NodeUsageCell.svelte';
 	import Problem from '#lib/Problem.svelte';
 	import StatusDot from '#lib/StatusDot.svelte';
@@ -32,6 +33,7 @@
 	});
 	const n = $derived(nodes.data?.find((n) => n.name === name));
 
+	let instances = $state<ReturnType<typeof NodeInstances>>();
 	let changing = $state(false);
 	let uncordon = $state(false); // else cordon
 	let opened = $state(0); // a new form each time
@@ -62,7 +64,10 @@
 				{:else}<Button.Root onclick={() => change(false)} class={button}>Cordon</Button.Root>{/if}
 				<Button.Root href="/nodes/{name}/drain" class={button}>{n.draining ? 'Drain progress' : 'Drain'}</Button.Root>
 			{/if}
-			<Button.Root onclick={() => nodes.load()} class={button}>Refresh</Button.Root>
+			<Button.Root onclick={() => {
+					nodes.load();
+					instances?.refresh();
+				}} class={button}>Refresh</Button.Root>
 		</div>
 	</div>
 	<Dialog bind:open={changing} title="{uncordon ? 'Uncordon' : 'Cordon'} {name}">
@@ -87,6 +92,7 @@
 			<div><dt>Version</dt><dd>{n.agentVersion}<small>{n.arch}</small></dd></div>
 		</dl>
 		<UsageHistory of={{ node: name }} what=" of the whole host" />
+		{#key name}<NodeInstances bind:this={instances} node={name} />{/key}
 	{:else if nodes.data}
 		<p class="text-sm">There is no such node.</p>
 	{:else if !nodes.problem}

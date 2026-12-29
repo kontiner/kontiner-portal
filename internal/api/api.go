@@ -145,6 +145,7 @@ func (s *server) routes() []route {
 		{"GET /api/boxes/{box}/volumes/{volume}/usage", viewers, s.volumeUsage},
 		{"GET /api/nodes", unlimited, s.listNodes},
 		{"GET /api/nodes/{node}/usage", unlimited, s.nodeUsage},
+		{"GET /api/nodes/{node}/instances", unlimited, s.nodeInstances},
 		{"POST /api/nodes/join-token", admins, s.joinToken},
 		{"POST /api/nodes/{node}/cordon", admins, s.cordon},
 		{"POST /api/nodes/{node}/uncordon", admins, s.uncordon},

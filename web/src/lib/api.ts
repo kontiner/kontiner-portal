@@ -621,6 +621,21 @@ export function listBoxes({ search, order, page }: BoxQuery = {}, signal?: Abort
 export const missingBoxes = async (user: string) =>
 	(await call<{ items: string[] }>('GET', `/api/users/${encodeURIComponent(user)}/missing-boxes`)).items;
 
+/** One of a node's instances that have not ended. */
+export interface NodeInstance {
+	id: string;
+	box: string;
+	/** One of these is set. */
+	workload?: string;
+	cronJob?: string;
+	phase: string;
+	ready: boolean;
+	stopping: boolean;
+}
+
+export const listNodeInstances = (node: string, page: number, signal?: AbortSignal) =>
+	call<Page & { items: NodeInstance[] }>('GET', `/api/nodes/${encodeURIComponent(node)}/instances?page=${page}`, undefined, signal);
+
 export const getBox = (name: string, signal?: AbortSignal) =>
 	call<BoxDetail>('GET', `/api/boxes/${encodeURIComponent(name)}`, undefined, signal);
 
