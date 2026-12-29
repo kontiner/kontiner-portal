@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"flag"
 	"io"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -145,5 +147,30 @@ func TestFirstPassword(t *testing.T) {
 	_ = os.Remove(dir + "/first-admin-password")
 	if err := run(t.Context(), args, &out, io.Discard); err == nil || !strings.Contains(err.Error(), "already") {
 		t.Errorf("after the change: %v", err)
+	}
+}
+
+func TestExpiry(t *testing.T) {
+	srv := httptest.NewUnstartedServer(nil)
+	srv.StartTLS()
+	defer srv.Close()
+	file := t.TempDir() + "/client.crt"
+	for _, c := range []struct {
+		raw []byte
+		ok  bool
+	}{
+		{pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), true},
+		{pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")}), false},
+		{[]byte("x"), false},
+	} {
+		if err := os.WriteFile(file, c.raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if at, err := expiry(file); (err == nil) != c.ok || c.ok && !at.Equal(srv.Certificate().NotAfter) {
+			t.Errorf("%.30q: %v %v", c.raw, at, err)
+		}
+	}
+	if _, err := expiry(file + "x"); err == nil {
+		t.Error("no file, but no error")
 	}
 }

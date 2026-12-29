@@ -2,6 +2,7 @@
 	import '../app.css';
 	import { page } from '$app/state';
 	import { Button, Tooltip } from 'bits-ui';
+	import CertificateNotice from '#lib/CertificateNotice.svelte';
 	import SignIn from '#lib/SignIn.svelte';
 	import type { User } from '#lib/api.ts';
 	import { load, seesNodes, session, signOut } from '#lib/session.svelte.ts';
@@ -69,6 +70,7 @@
 			</p>
 		{/if}
 		{#if session.user && !session.user.mustChangePassword}
+			{#if isAdmin(session.user)}<CertificateNotice />{/if}
 			{@render children()}
 		{:else if session.user !== undefined}
 			<SignIn />

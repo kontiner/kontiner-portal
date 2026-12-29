@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/savana-id/kontiner/sdk"
 
@@ -67,6 +68,7 @@ type Config struct {
 	Log     audit.Log
 	History *prometheus.Source // of the usage history; can be nil
 	Public  *Public            // nil when only this computer opens the portal
+	Expires time.Time          // of the portal's own certificate
 }
 
 type server struct {
@@ -145,6 +147,7 @@ func (s *server) routes() []route {
 		{"POST /api/nodes/{node}/drain", admins, s.drain},
 		{"POST /api/volumes", admins, s.createVolume},
 		{"GET /api/volumes/{volume}", admins, s.volumeStatus},
+		{"GET /api/certificate", admins, s.certificate},
 		{"GET /api/users", admins, s.listUsers},
 		{"POST /api/users", admins, s.addUser},
 		{"PUT /api/users/{name}", admins, s.changeUser},

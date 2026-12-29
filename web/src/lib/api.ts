@@ -692,6 +692,16 @@ export const getLogs = (box: string, instance: string, cursor: string, signal?: 
 export const listNodes = async (signal?: AbortSignal) =>
 	(await call<{ items: Node[] }>('GET', '/api/nodes', undefined, signal)).items;
 
+/** The certificate that the portal itself uses on the cluster. */
+export interface Certificate {
+	expires: string;
+	/** It is time to renew it. */
+	renew: boolean;
+	expired: boolean;
+}
+
+export const getCertificate = (signal?: AbortSignal) => call<Certificate>('GET', '/api/certificate', undefined, signal);
+
 export async function listUsers(signal?: AbortSignal): Promise<Account[]> {
 	return (await call<{ items: Account[] }>('GET', '/api/users', undefined, signal)).items;
 }

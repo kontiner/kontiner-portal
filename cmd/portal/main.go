@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"database/sql"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -103,6 +105,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	expires, err := expiry(*creds + "/client.crt")
+	if err != nil {
+		return err
+	}
+	if left := time.Until(expires); left < 60*24*time.Hour {
+		log.Printf("portal: its certificate expires %s: run kt setup portal again to renew it", expires.Format(time.DateOnly))
+	}
 	app, err := web.Files()
 	if err != nil {
 		return err
@@ -127,7 +136,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	go history.Find(ctx, 30*time.Second, 5*time.Second)
 	go api.Follow(ctx, client, activity, 2*time.Second)
 	srv := &http.Server{
-		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: activity, History: history, Public: public}),
+		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: activity, History: history, Public: public, Expires: expires}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -144,6 +153,23 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shut)
+}
+
+// expiry returns when a certificate expires.
+func expiry(file string) (time.Time, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return time.Time{}, err
+	}
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return time.Time{}, fmt.Errorf("%s has no certificate", file)
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s: %w", file, err)
+	}
+	return cert.NotAfter, nil
 }
 
 // publicAccess returns who may open the portal through an Ingress, or nil
