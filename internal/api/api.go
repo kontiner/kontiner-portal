@@ -65,7 +65,7 @@ type Config struct {
 	App     fs.FS // the built web app
 	Auth    *auth.Service
 	Log     audit.Log
-	History *prometheus.Client // nil without usage history
+	History *prometheus.Source // of the usage history; can be nil
 }
 
 type server struct {

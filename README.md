@@ -25,9 +25,9 @@ bin/portal --server https://MASTER:PORT --credentials DIR --data DATA
 
 Then open http://127.0.0.1:8080 and sign in as `admin`. The first password is in `DATA/first-admin-password`; the portal asks for a new one and deletes the file. `PORTAL_SERVER`, `PORTAL_CREDENTIALS`, and `PORTAL_DATA` can replace the flags.
 
-The charts of past usage need the Prometheus of `kt setup monitoring`: add `--prometheus URL` (or `PORTAL_PROMETHEUS`). `kt setup monitoring` does not open Prometheus to other Boxes or to the network by default, so you must make it reachable. Without it, or while it is down, everything else works, also current usage.
+The charts of past usage need the Prometheus of `kt setup monitoring`: add `--prometheus URL` (or `PORTAL_PROMETHEUS`; the flag wins). `kt setup monitoring` does not open Prometheus to other Boxes or to the network by default, so you must make it reachable. Without it, or while it is down, everything else works, also current usage.
 
-If the Portal runs in a Box, share Prometheus with that Box (Kontiner v0.1.52 or newer) and use `http://prometheus.monitoring:9090`:
+If the Portal runs in a Box (`--in-box`), share Prometheus with that Box (Kontiner v0.1.52 or newer). The Portal looks for it at `http://prometheus.monitoring:9090` every 30 seconds, also when monitoring is installed later, so it needs no URL. `--prometheus ""` turns that off.
 
 ```sh
 kt setup monitoring --share-prometheus portal

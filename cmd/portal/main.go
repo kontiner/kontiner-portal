@@ -47,7 +47,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	server := fs.String("server", os.Getenv("PORTAL_SERVER"), "URL of the Kontiner master, https://HOST:PORT (PORTAL_SERVER)")
 	creds := fs.String("credentials", os.Getenv("PORTAL_CREDENTIALS"), "directory with ca.crt, client.crt, and client.key of an operator (PORTAL_CREDENTIALS)")
 	data := fs.String("data", os.Getenv("PORTAL_DATA"), "directory for the portal's database and signing key (PORTAL_DATA)")
-	promURL := fs.String("prometheus", os.Getenv("PORTAL_PROMETHEUS"), "optional URL of the Prometheus of kt setup monitoring, for usage history (PORTAL_PROMETHEUS)")
+	promURL := fs.String("prometheus", os.Getenv("PORTAL_PROMETHEUS"), "URL of the Prometheus of kt setup monitoring, for usage history (PORTAL_PROMETHEUS); with --in-box the portal finds it by itself, unless this is \"\"")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -67,12 +67,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	} else if err := loopback(*listen); err != nil {
 		return err
 	}
-	var history *prometheus.Client
-	var err error
-	if *promURL != "" {
-		if history, err = prometheus.New(*promURL); err != nil {
-			return fmt.Errorf("--prometheus: %w", err)
-		}
+	history, err := usageSource(fs, *promURL, *inBox)
+	if err != nil {
+		return err
 	}
 	cfg, err := sdk.ConfigFromFiles(*server, *creds+"/ca.crt", *creds+"/client.crt", *creds+"/client.key")
 	if err != nil {
@@ -105,6 +102,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	activity := audit.Log{DB: database}
+	go history.Find(ctx, 30*time.Second, 5*time.Second)
 	go api.Follow(ctx, client, activity, 2*time.Second)
 	srv := &http.Server{
 		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: activity, History: history}),
@@ -124,6 +122,25 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shut)
+}
+
+// usageSource returns where the usage history comes from: the address that the
+// user gave, or else, in a Box, the Prometheus of the cluster once it is there.
+// Outside the cluster its name could be someone else's, so it is not looked for.
+func usageSource(fs *flag.FlagSet, address string, inBox bool) (*prometheus.Source, error) {
+	if address != "" {
+		c, err := prometheus.New(address)
+		if err != nil {
+			return nil, fmt.Errorf("--prometheus: %w", err)
+		}
+		return prometheus.Given(c), nil
+	}
+	off := false // --prometheus ""
+	fs.Visit(func(f *flag.Flag) { off = off || f.Name == "prometheus" })
+	if off || !inBox {
+		return nil, nil
+	}
+	return prometheus.Lookout(prometheus.InCluster), nil
 }
 
 // everywhere makes the portal listen on every address of its instance, which

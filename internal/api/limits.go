@@ -67,9 +67,9 @@ func (s *server) getLimits(w http.ResponseWriter, r *http.Request, u auth.User) 
 			out.Used.Memory = new(float64(*m))
 		}
 	}
-	if s.History != nil {
+	if history := s.History.Client(); history != nil {
 		var err error
-		if out.Peak.CPU, out.Peak.Memory, err = s.History.Peak(r.Context(), b.Name, wl.Name, time.Now()); err != nil && r.Context().Err() == nil {
+		if out.Peak.CPU, out.Peak.Memory, err = history.Peak(r.Context(), b.Name, wl.Name, time.Now()); err != nil && r.Context().Err() == nil {
 			log.Printf("portal: %s %s: %v", r.Method, r.URL.Path, err) // the form works without it
 		}
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
 	"io"
 	"os"
 	"slices"
@@ -74,5 +75,45 @@ func TestResetPassword(t *testing.T) {
 	u, _, err := users.SignIn(context.Background(), "admin", password, "127.0.0.1")
 	if err != nil || !u.MustChangePassword {
 		t.Errorf("sign in with the new password: %+v %v", u, err)
+	}
+}
+
+// The flag wins over the variable, and only a portal in a Box looks by itself.
+func TestUsageSource(t *testing.T) {
+	const none, given, looks = "none", "given", "looks"
+	for _, c := range []struct {
+		env  string
+		args []string
+		want string
+	}{
+		{"", nil, none},
+		{"", []string{"--in-box"}, looks},
+		{"", []string{"--in-box", "--prometheus", ""}, none},
+		{"", []string{"--in-box", "--prometheus", "http://p:9090"}, given},
+		{"", []string{"--prometheus", "http://p:9090"}, given},
+		{"http://e:9090", nil, given},
+		{"http://e:9090", []string{"--in-box"}, given},
+		{"http://e:9090", []string{"--in-box", "--prometheus", ""}, none},
+		{"not a url", []string{"--prometheus", "http://p:9090"}, given},
+		{"not a url", []string{"--in-box"}, "error"},
+	} {
+		fs := flag.NewFlagSet("portal", flag.ContinueOnError)
+		inBox, address := fs.Bool("in-box", false, ""), fs.String("prometheus", c.env, "")
+		if err := fs.Parse(c.args); err != nil {
+			t.Fatal(err)
+		}
+		s, err := usageSource(fs, *address, *inBox)
+		got := none
+		switch {
+		case err != nil:
+			got = "error"
+		case s.Client() != nil:
+			got = given
+		case s.Looking():
+			got = looks
+		}
+		if got != c.want {
+			t.Errorf("%q %q: %s, not %s", c.env, c.args, got, c.want)
+		}
 	}
 }

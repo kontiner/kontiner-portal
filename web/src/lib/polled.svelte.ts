@@ -11,10 +11,10 @@ export class Polled<T> {
 	loadedAt = $state('');
 	now = $state(Date.now());
 	#get: (signal?: AbortSignal) => Promise<T>;
-	#every: number;
+	#every: number | (() => number);
 
-	/** every is the pause between two loads, in milliseconds. */
-	constructor(get: (signal?: AbortSignal) => Promise<T>, every = 5000) {
+	/** every is the pause between two loads, in milliseconds, or gives it after each. */
+	constructor(get: (signal?: AbortSignal) => Promise<T>, every: number | (() => number) = 5000) {
 		this.#get = get;
 		this.#every = every;
 	}
@@ -43,7 +43,7 @@ export class Polled<T> {
 		// The next request starts only after the last one ended.
 		const loop = async () => {
 			if (!document.hidden) await this.load(stop.signal);
-			if (!stop.signal.aborted) timer = setTimeout(loop, this.#every);
+			if (!stop.signal.aborted) timer = setTimeout(loop, typeof this.#every === 'number' ? this.#every : this.#every());
 		};
 		loop();
 		return () => {

@@ -54,10 +54,11 @@ const (
 func withHistory(t *testing.T, cluster Cluster, address string) *portal {
 	t.Helper()
 	p := newPortal(t, cluster)
-	var err error
-	if p.cfg.History, err = prometheus.New(address); err != nil {
+	c, err := prometheus.New(address)
+	if err != nil {
 		t.Fatal(err)
 	}
+	p.cfg.History = prometheus.Given(c)
 	p.srv = httptest.NewTLSServer(New(p.cfg))
 	t.Cleanup(p.srv.Close)
 	return p
@@ -156,6 +157,27 @@ func TestUsageHistoryWithoutData(t *testing.T) {
 	// Prometheus is optional.
 	if body := strings.TrimSpace(newOff(t, p).want(c, "GET", path, "", 200)); body != `{"on":false,"step":0,"averaged":false}` {
 		t.Errorf("off: %s", body)
+	}
+}
+
+// The history turns on when the Prometheus is found, without a restart.
+func TestUsageHistoryIsFound(t *testing.T) {
+	t.Parallel()
+	prom := &fakeProm{status: 200, body: somePoints}
+	srv := httptest.NewServer(prom)
+	defer srv.Close()
+	p := newPortal(t, newChanging())
+	p.cfg.History = prometheus.Lookout(srv.URL)
+	p.srv = httptest.NewTLSServer(New(p.cfg))
+	defer p.srv.Close()
+	c := p.signIn("admin")
+	const path = "/api/boxes/shop/usage"
+	if body := strings.TrimSpace(p.want(c, "GET", path, "", 200)); body != `{"on":false,"looking":true,"step":0,"averaged":false}` {
+		t.Errorf("before: %s", body)
+	}
+	p.cfg.History.Find(t.Context(), time.Second, 5*time.Second)
+	if h := usageOf(t, p.want(c, "GET", path, "", 200)); !h.On || h.Looking || len(h.CPU.Values) == 0 {
+		t.Errorf("after: %+v", h)
 	}
 }
 
