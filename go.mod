@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/coder/websocket v1.8.17
 	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/savana-id/kontiner v0.1.62-0.20261229015120-f8c6f2b17513
+	github.com/savana-id/kontiner v0.1.62-0.20261229015912-bad2c3badfac
 	golang.org/x/crypto v0.62.0
 	modernc.org/sqlite v1.64.0
 )
