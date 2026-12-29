@@ -13,7 +13,7 @@
 	import { getBox, getConfigs, getSecrets } from '#lib/api.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { mayChange, mayDelete, session } from '#lib/session.svelte.ts';
-	import { boxStatus, eventStatus, lastRunStatus, volumeStatus, workloadStatus } from '#lib/status.ts';
+	import { boxStatus, lastRunStatus, volumeStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo, formatDateTime } from '#lib/time.ts';
 	import { formatVolume } from '#lib/units.ts';
@@ -179,19 +179,6 @@
 			<td class="text-right whitespace-nowrap tabular-nums">{formatVolume(v).used}<small>{formatVolume(v).limit}</small></td>
 			<td>{v.nodes.join(', ')}</td>
 			<td class="break-all">{v.usedBy}</td>
-		{/snippet}
-	</Table>
-
-	<!-- The whole list is new after each load, so nothing is there twice. -->
-	<Table
-		title="Recent events"
-		empty="Nothing has happened to this Box recently."
-		columns={['Event', 'Time']}
-		items={b.events.map((e, i) => ({ ...e, id: String(i) }))}
-	>
-		{#snippet row(e)}
-			<td class="min-w-52 wrap-anywhere"><StatusDot status={eventStatus(e)} />{#if e.message !== e.type}<small>{e.message}</small>{/if}</td>
-			<td>{formatDateTime(e.time)}<small>{formatAgo(e.time, box.now)}</small></td>
 		{/snippet}
 	</Table>
 

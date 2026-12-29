@@ -4,7 +4,8 @@
 	let { box }: { box: string } = $props();
 	const tabs = $derived([
 		{ path: `/boxes/${box}`, name: 'Overview' },
-		{ path: `/boxes/${box}/history`, name: 'History' }
+		{ path: `/boxes/${box}/history`, name: 'History' },
+		{ path: `/boxes/${box}/events`, name: 'Recent events' }
 	]);
 </script>
 
