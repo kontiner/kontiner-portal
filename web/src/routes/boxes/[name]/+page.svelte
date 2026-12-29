@@ -186,13 +186,12 @@
 	<Table
 		title="Recent events"
 		empty="Nothing has happened to this Box recently."
-		columns={['Time', 'Type', 'Message']}
+		columns={['Event', 'Time']}
 		items={b.events.map((e, i) => ({ ...e, id: String(i) }))}
 	>
 		{#snippet row(e)}
-			<td class="whitespace-nowrap">{formatDateTime(e.time)}<small>{formatAgo(e.time, box.now)}</small></td>
-			<td class="whitespace-nowrap"><StatusDot status={eventStatus(e)} /></td>
-			<td class="wrap-anywhere">{e.message}</td>
+			<td class="min-w-52 wrap-anywhere"><StatusDot status={eventStatus(e)} />{#if e.message !== e.type}<small>{e.message}</small>{/if}</td>
+			<td>{formatDateTime(e.time)}<small>{formatAgo(e.time, box.now)}</small></td>
 		{/snippet}
 	</Table>
 
