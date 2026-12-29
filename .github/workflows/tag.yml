@@ -1,0 +1,59 @@
+name: Tag
+
+# Tags main after each merge and starts the release of that tag. The commits
+# since the last version decide the next one: feat raises MINOR, fix and perf
+# raise PATCH, and a breaking change (feat!:, or BREAKING CHANGE in the body)
+# raises MAJOR, or MINOR before 1.0. Without any of these there is no release.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the tag
+      actions: write # start the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the commits since the last tag
+          persist-credentials: false
+      - name: Choose the next version
+        id: next
+        run: |
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*')
+          IFS=. read -r major minor patch <<< "${last#v}"
+          subjects=$(git log --no-merges --format=%s "$last..HEAD")
+          bodies=$(git log --no-merges --format=%b "$last..HEAD")
+          if grep -qE '^[a-z]+(\([^)]*\))?!:' <<< "$subjects" || grep -qE '^BREAKING[ -]CHANGE:' <<< "$bodies"; then
+            if [ "$major" = 0 ]; then tag="v0.$((minor + 1)).0"; else tag="v$((major + 1)).0.0"; fi
+          elif grep -qE '^feat(\([^)]*\))?:' <<< "$subjects"; then
+            tag="v$major.$((minor + 1)).0"
+          elif grep -qE '^(fix|perf)(\([^)]*\))?:' <<< "$subjects"; then
+            tag="v$major.$minor.$((patch + 1))"
+          else
+            echo "Nothing to release since $last"
+            exit 0
+          fi
+          echo "$last -> $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # A tag made with this token starts no workflow by itself, so the
+      # release is started here.
+      - name: Tag and release
+        if: steps.next.outputs.tag
+        env:
+          TAG: ${{ steps.next.outputs.tag }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
