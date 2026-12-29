@@ -1,8 +1,8 @@
 # The portal as a Kontiner Box, to try it on a cluster of your own. Setup and
 # the two values to fill in, DIGEST and MASTER, are in README.md.
 #
-# There is no Service or Ingress on purpose: the portal has no HTTPS yet, so
-# open it with kt port-forward. Keep everything else out of this Box, because
+# There is no Service or Ingress on purpose: this one is opened with kt
+# port-forward. kt setup portal installs one with HTTPS. Keep everything else out of this Box, because
 # its instances can reach the portal and read the metrics shared with it.
 apiVersion: kontiner.io/v1alpha1
 kind: Box

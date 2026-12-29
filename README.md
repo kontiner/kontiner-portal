@@ -2,7 +2,21 @@
 
 A web portal for one [Kontiner](https://github.com/savana-id/kontiner) cluster. The design and the build order are in [PLAN.md](PLAN.md).
 
-**Status: phase 6 of 8, in progress.** Users sign in and see the Boxes that they may see and what each uses, now and in the past 15 days, with its workloads, their instances, the CPU and RAM that they use, CronJobs, Services, Ingresses, volumes with the space that they use, the names of Configs and Secrets and their keys, never the values of a Secret, the recent logs of an instance, and the revision history of a Box, which they can filter and where they can compare any two revisions. Users who may see every Box also see the nodes and what each uses, now and in the past 15 days. Everyone sees the names of the environment variables of a workload; operators and admins can also show each value, which the activity log records without the value. Operators and admins can apply a manifest after a preview of what it changes, show, change, and delete Configs, and change the image, the environment, the replicas, and the CPU, RAM, and process limits of a workload, restart it, delete one of its instances so that Kontiner replaces it, and roll a Box back to an earlier revision, except where a plugin manages it. A restart from here is a Change in the Box's history, which says that the workload restarted: Kontiner can tie a change to the revision that the user saw, but not yet a Restart. Admins can delete a Box, after typing its name and giving their password again; its volumes stay. Admins can run one command in an instance, or open a terminal there, after giving their password again; the activity log records the program and how it ended, not its arguments, input, or output. Admins manage users and read the activity log, which holds the result of each change. The portal listens only on this computer for now: serving others needs HTTPS and the list of allowed addresses, which come with the installer in phase 8.
+**Status: phases 6 and 8 in progress; alerts (phase 7) not started. There is no release yet, and it has not been tried on a real cluster.** Users sign in and see the Boxes that they may see and what each uses, now and in the past 15 days, with its workloads, their instances, the CPU and RAM that they use, CronJobs, Services, Ingresses, volumes with the space that they use, the names of Configs and Secrets and their keys, never the values of a Secret, the recent logs of an instance, and the revision history of a Box, which they can filter and where they can compare any two revisions. Users who may see every Box also see the nodes and what each uses, now and in the past 15 days. Everyone sees the names of the environment variables of a workload; operators and admins can also show each value, which the activity log records without the value. Operators and admins can apply a manifest after a preview of what it changes, show, change, and delete Configs, and change the image, the environment, the replicas, and the CPU, RAM, and process limits of a workload, restart it, delete one of its instances so that Kontiner replaces it, and roll a Box back to an earlier revision, except where a plugin manages it. A restart from here is a Change in the Box's history, which says that the workload restarted: Kontiner can tie a change to the revision that the user saw, but not yet a Restart. Admins can delete a Box, after typing its name and giving their password again; its volumes stay. Admins can run one command in an instance, or open a terminal there, after giving their password again; the activity log records the program and how it ended, not its arguments, input, or output. Admins manage users and read the activity log, which holds the result of each change. Admins are told 60 days before the portal's certificate expires.
+
+## Install on a cluster
+
+This needs a Kontiner release with `kt setup portal` and a published version of the portal; neither is out yet. Run `kt setup traefik` first, then, as an operator:
+
+```sh
+kt setup portal --host portal.lab.example --allow-from 10.0.0.0/8
+```
+
+It prints the address and, on a terminal, the first password of `admin`. Kontiner's guide `docs/portal.md` covers upgrades, the certificate, backup, restore, and removal.
+
+**Keep it on a private network or VPN.** The portal has no second factor, and its certificate is that of an operator. It answers only requests for `--host`, over HTTPS, from an `--allow-from` range. It takes the client's address from Traefik, which replaces what a client says about itself; an instance that could reach the portal past Traefik could give a false address, but would still have to sign in.
+
+Without `kt setup`, the same is set with `--in-box --host HOST --allow-from RANGE`, or `PORTAL_HOST` and `PORTAL_ALLOW_FROM` (ranges with commas).
 
 ## Run it
 
@@ -36,7 +50,7 @@ kt setup monitoring --share-prometheus portal
 Access is per Box, not per workload: **every workload in the Box can read the metrics of all Boxes**, because Prometheus has no login. So:
 
 - Give the Portal a Box of its own, with nothing else in it, and create it before you share with it.
-- Deploy to it with a separate identity that can deploy to that Box only: `kt master user create portal-deploy --role deployer --box portal --out DIR`. This is not the operator identity that the Portal itself uses.
+- From the Kontiner release with `kt setup portal` on, only operators can change the Box `portal`. Before that, any deployer that is not limited to other Boxes can.
 
 The session cookies are marked `Secure`. Chrome accepts them from `http://127.0.0.1`; other browsers were not tried.
 
@@ -52,9 +66,9 @@ To try it without a real cluster, start Kontiner's simulated lab from a checkout
 make build && scripts/lab-sim.sh start /tmp/lab bin/kt   # credentials in /tmp/lab/ops
 ```
 
-## Run it in a Box
+## Try it in a Box without a release
 
-This deploys [box.yaml](box.yaml) to your own cluster without a registry. You also need Docker, `kt` with an operator identity, and root on a worker and on the master. Only `kt port-forward` reaches the portal: it has no HTTPS yet, so do not add a Service or an Ingress.
+This deploys [box.yaml](box.yaml) to your own cluster without a registry. You also need Docker, `kt` with an operator identity, and root on a worker and on the master. Only `kt port-forward` reaches the portal, so do not add a Service or an Ingress: for those, use `kt setup portal`.
 
 The targets use the current context of `kt`; check it with `kt context list`.
 
@@ -95,6 +109,10 @@ The targets use the current context of `kt`; check it with `kt context list`.
    ```
 
 For a new version, repeat steps 1 and 4. The volume keeps the users and the activity log, also when the Box is deleted.
+
+## Release
+
+A tag `vX.Y.Z` builds the image for amd64 and arm64, and publishes it as `ghcr.io/savana-id/kontiner-portal:X.Y.Z` with its provenance. Make the package public after the first one. Then set the version in Kontiner's `internal/portal`, so that `kt setup portal` installs it.
 
 ## Develop
 
