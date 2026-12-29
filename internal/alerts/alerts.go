@@ -24,6 +24,7 @@ const (
 	Certificate    = "certificate"
 	WorkloadReady  = "workload_ready"
 	WorkloadMemory = "workload_memory"
+	RolloutFailed  = "rollout_failed"
 )
 
 const (
@@ -65,6 +66,7 @@ type Cluster interface {
 	ListInstances(ctx context.Context) ([]sdk.Instance, error)
 	ListWorkloads(ctx context.Context) ([]sdk.WorkloadSummary, error)
 	ListBoxes(ctx context.Context) ([]sdk.BoxSummary, error)
+	OperationResult(ctx context.Context, id string) (*sdk.Result, error)
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
 }
 
@@ -158,6 +160,7 @@ func (s *Service) Check(ctx context.Context) error {
 		maps.Copy(found, nodes(st.nodes, set, now))
 		maps.Copy(found, s.ready(st, set, now))
 		maps.Copy(found, memory(st, set))
+		maps.Copy(found, s.rollouts(ctx, st, going))
 	}
 	for k, f := range found {
 		a, on := going[k]
@@ -220,6 +223,10 @@ func (st state) gone(a Alert) string {
 	case WorkloadReady, WorkloadMemory:
 		if !slices.ContainsFunc(st.workloads, func(w sdk.WorkloadSummary) bool { return w.Box+"/"+w.Name == a.Target }) {
 			return "It no longer exists."
+		}
+	case RolloutFailed:
+		if !slices.ContainsFunc(st.boxes, func(b sdk.BoxSummary) bool { return b.Name == a.Target }) {
+			return "The Box no longer exists."
 		}
 	}
 	return ""

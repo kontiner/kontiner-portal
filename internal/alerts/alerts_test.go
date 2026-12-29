@@ -29,6 +29,7 @@ type fakeCluster struct {
 	workloads []sdk.WorkloadSummary
 	instances []sdk.Instance
 	boxes     []sdk.BoxSummary
+	reasons   map[string]string // of operations
 }
 
 func (f *fakeCluster) ListNodes(context.Context) ([]sdk.Node, error) { return f.nodes, f.err }
@@ -42,6 +43,13 @@ func (f *fakeCluster) ListInstances(context.Context) ([]sdk.Instance, error) {
 }
 
 func (f *fakeCluster) ListBoxes(context.Context) ([]sdk.BoxSummary, error) { return f.boxes, f.err }
+
+func (f *fakeCluster) OperationResult(_ context.Context, id string) (*sdk.Result, error) {
+	if r, ok := f.reasons[id]; ok {
+		return &sdk.Result{Reason: r}, nil
+	}
+	return nil, errors.New("down")
+}
 
 type lab struct {
 	*Service
