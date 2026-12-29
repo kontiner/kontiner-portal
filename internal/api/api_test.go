@@ -88,6 +88,10 @@ func (f fakeCluster) Rollback(context.Context, string, int64, sdk.ActionOptions)
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }
 
+func (f fakeCluster) CreateJoinToken(context.Context, time.Duration) (*sdk.JoinToken, error) {
+	return &sdk.JoinToken{}, f.err
+}
+
 func (f fakeCluster) CordonNode(context.Context, string) (*sdk.Node, error) {
 	return nil, &sdk.APIError{Status: 404, Code: "not_found"}
 }

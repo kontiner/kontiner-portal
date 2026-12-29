@@ -139,7 +139,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	go warn.Run(ctx)
 	go api.Follow(ctx, client, activity, 2*time.Second)
 	srv := &http.Server{
-		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: activity, History: history, Public: public, Expires: expires, Alerts: warn}),
+		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: activity, History: history, Public: public, Expires: expires, Alerts: warn, Server: *server}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

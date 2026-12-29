@@ -475,6 +475,20 @@ export const getOperation = (box: string, id: string, signal?: AbortSignal) =>
 export const signIn = (name: string, password: string) =>
 	send<User>('POST', '/api/session', { name, password });
 
+/** What one new worker needs to join the cluster. The token is a secret: it stays out of storage and URLs. */
+export interface JoinToken {
+	token: string;
+	/** From now. */
+	validSeconds: number;
+	caSha256: string;
+	/** The master's, such as 0.1.62. */
+	version: string;
+	/** The master, as the portal reaches it. */
+	server: string;
+}
+
+export const createJoinToken = () => call<JoinToken>('POST', '/api/nodes/join-token');
+
 /** Keeps new instances off a node; those that run there stay. */
 export const cordonNode = (node: string) => call<void>('POST', `/api/nodes/${encodeURIComponent(node)}/cordon`);
 

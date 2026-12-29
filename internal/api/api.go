@@ -52,6 +52,7 @@ type Cluster interface {
 	Exec(ctx context.Context, instance string, command []string, o sdk.ExecOptions) (*sdk.ExecResult, error)
 	StartSession(ctx context.Context, instance string, command []string, o sdk.SessionOptions) (*sdk.Session, error)
 	DeleteBox(ctx context.Context, box string, o sdk.ActionOptions) (*sdk.Result, error)
+	CreateJoinToken(ctx context.Context, ttl time.Duration) (*sdk.JoinToken, error)
 	CordonNode(ctx context.Context, node string) (*sdk.Node, error)
 	UncordonNode(ctx context.Context, node string) (*sdk.Node, error)
 	PreviewDrain(ctx context.Context, node string) (*sdk.DrainPreview, error)
@@ -71,6 +72,7 @@ type Config struct {
 	Public  *Public            // nil when only this computer opens the portal
 	Expires time.Time          // of the portal's own certificate
 	Alerts  *alerts.Service
+	Server  string // the URL of the master
 }
 
 type server struct {
@@ -142,6 +144,7 @@ func (s *server) routes() []route {
 		{"GET /api/boxes/{box}/volumes/{volume}/usage", viewers, s.volumeUsage},
 		{"GET /api/nodes", unlimited, s.listNodes},
 		{"GET /api/nodes/{node}/usage", unlimited, s.nodeUsage},
+		{"POST /api/nodes/join-token", admins, s.joinToken},
 		{"POST /api/nodes/{node}/cordon", admins, s.cordon},
 		{"POST /api/nodes/{node}/uncordon", admins, s.uncordon},
 		{"GET /api/nodes/{node}/drain", admins, s.drainStatus},
