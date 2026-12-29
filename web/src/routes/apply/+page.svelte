@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { Button, Label } from 'bits-ui';
 	import Dialog from '#lib/Dialog.svelte';
+	import ManifestBuilder from '#lib/ManifestBuilder.svelte';
 	import RollbackForm from '#lib/RollbackForm.svelte';
 	import { ApiError, applyManifest, previewManifest, type ManifestPreview, type Operation } from '#lib/api.ts';
 	import { describe } from '#lib/history.ts';
@@ -23,6 +24,13 @@
 	let undoing = $state(false);
 	let undone = $state(false);
 
+	/** Every change needs a new preview, also one that brings an earlier text back. */
+	function edit(text: string) {
+		if (text === manifest) return;
+		manifest = text;
+		seen = undefined;
+	}
+
 	const result = $derived(made?.operation.data);
 	const failed = $derived(result?.done && result.phase !== 'Succeeded');
 	const removed = $derived(preview?.changes.filter((c) => c.change === 'removed') ?? []);
@@ -37,7 +45,7 @@
 		if (!file) return;
 		problem = '';
 		if (file.size > 1 << 20) problem = 'This file is larger than 1 MiB.';
-		else manifest = await file.text();
+		else edit(await file.text());
 		input.value = ''; // the same file can be chosen again
 	}
 
@@ -119,22 +127,27 @@
 		<RollbackForm box={made.box} to={made.before} onchange={() => (undone = true)} onclose={() => (undoing = false)} />
 	</Dialog>
 {:else}
-	<form onsubmit={(e) => { e.preventDefault(); act(look); }} class="flex max-w-3xl flex-col gap-4 text-sm">
-		<div class="flex flex-wrap items-center gap-3">
-			<Label.Root for="manifest" class="font-medium">Manifest of one Box, in YAML</Label.Root>
-			<input type="file" accept=".yaml,.yml" aria-label="Open a manifest file" onchange={open} class="ml-auto max-w-full text-xs" />
+	<form onsubmit={(e) => { e.preventDefault(); act(look); }} class="flex flex-col gap-4 text-sm">
+		<div class="grid gap-6 lg:grid-cols-2">
+			<div class="flex min-w-0 flex-col gap-4">
+				<div class="flex flex-wrap items-center gap-3">
+					<Label.Root for="manifest" class="font-medium">Manifest of one Box, in YAML</Label.Root>
+					<input type="file" accept=".yaml,.yml" aria-label="Open a manifest file" onchange={open} disabled={busy} class="ml-auto max-w-full text-xs" />
+				</div>
+				<textarea
+					id="manifest"
+					required
+					rows="16"
+					disabled={busy}
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					class="{field} overflow-x-auto font-mono whitespace-pre lg:sticky lg:top-6 lg:h-[75vh]"
+					bind:value={() => manifest, edit}
+				></textarea>
+			</div>
+			<ManifestBuilder {manifest} onedit={edit} disabled={busy} />
 		</div>
-		<textarea
-			id="manifest"
-			required
-			rows="16"
-			disabled={busy}
-			autocomplete="off"
-			autocapitalize="off"
-			spellcheck="false"
-			class="{field} overflow-x-auto font-mono whitespace-pre"
-			bind:value={manifest}
-		></textarea>
 		<div class="flex flex-wrap items-center gap-3">
 			<Button.Root type="submit" disabled={busy || manifest.trim() === ''} class={button}>Preview</Button.Root>
 			<span class="text-stone-500 dark:text-stone-400">A preview changes nothing.</span>
