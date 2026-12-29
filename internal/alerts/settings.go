@@ -31,8 +31,9 @@ type Settings struct {
 	DiskPercent     int    `json:"diskPercent"`
 	CertificateDays int    `json:"certificateDays"`
 	ReadyMinutes    int    `json:"readyMinutes"`
-	Mail            Mail   `json:"mail"`    // off without a host
-	Webhook         string `json:"webhook"` // the URL, which may hold a key; "" is off
+	MemoryPercent   int    `json:"memoryPercent"` // of the limit
+	Mail            Mail   `json:"mail"`          // off without a host
+	Webhook         string `json:"webhook"`       // the URL, which may hold a key; "" is off
 }
 
 // Mail is the mail server and who gets the messages.
@@ -48,8 +49,9 @@ type Mail struct {
 
 // Defaults apply until an admin saves other settings.
 var Defaults = Settings{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
-	ReadyMinutes: 5,
-	Mail:         Mail{Port: 587, Security: StartTLS, To: []string{}}}
+	ReadyMinutes:  5,
+	MemoryPercent: 90,
+	Mail:          Mail{Port: 587, Security: StartTLS, To: []string{}}}
 
 // ErrInvalid is why settings are refused, as a sentence for the admin.
 type ErrInvalid string
@@ -81,6 +83,9 @@ func (s *Settings) check() error {
 	}
 	if s.ReadyMinutes < 1 || s.ReadyMinutes > 1440 {
 		return ErrInvalid("Give 1 to 1440 minutes for too few ready instances.")
+	}
+	if s.MemoryPercent < 50 || s.MemoryPercent > 99 {
+		return ErrInvalid("Give 50 to 99 percent for the memory of an instance.")
 	}
 	if s.Webhook != "" {
 		u, err := url.Parse(s.Webhook)
@@ -146,6 +151,7 @@ type Change struct {
 	DiskPercent     int     `json:"diskPercent"`
 	CertificateDays int     `json:"certificateDays"`
 	ReadyMinutes    int     `json:"readyMinutes"`
+	MemoryPercent   int     `json:"memoryPercent"`
 	Mail            Mail    `json:"mail"` // Password is ignored
 	Password        *string `json:"password"`
 	Webhook         *string `json:"webhook"`
@@ -158,8 +164,9 @@ func (s *Service) Save(ctx context.Context, c Change) (Settings, error) {
 		return old, err
 	}
 	set := Settings{SilentMinutes: c.SilentMinutes, DiskPercent: c.DiskPercent, CertificateDays: c.CertificateDays,
-		ReadyMinutes: c.ReadyMinutes,
-		Mail:         c.Mail, Webhook: old.Webhook}
+		ReadyMinutes:  c.ReadyMinutes,
+		MemoryPercent: c.MemoryPercent,
+		Mail:          c.Mail, Webhook: old.Webhook}
 	if set.Mail.To == nil {
 		set.Mail.To = []string{}
 	}

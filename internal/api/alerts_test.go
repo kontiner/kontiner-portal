@@ -18,6 +18,7 @@ func TestAlertSettings(t *testing.T) {
 	admin := p.signIn("admin")
 	const limits = `"certificateDays":30` +
 		`,"readyMinutes":6` +
+		`,"memoryPercent":80` +
 		`,`
 	const mail = limits + `"mail":{"host":"127.0.0.1","port":1,"security":"starttls","user":"u","from":"a@example.com","to":["b@example.com"]}`
 	out := p.want(admin, "PUT", "/api/alerts/settings", `{"silentMinutes":7,"diskPercent":90,`+mail+`,"password":"dummy-pw","webhook":"`+hook.URL+`/dummy-key"}`, 200)
@@ -31,6 +32,7 @@ func TestAlertSettings(t *testing.T) {
 	activity := p.want(admin, "GET", "/api/activity", "", 200)
 	if !strings.Contains(activity, "node silent for 7 min, disk over 90%, certificate within 30 days, "+
 		"too few ready for 6 min, "+
+		"memory over 80%, "+
 		"email 127.0.0.1, webhook 127.0.0.1:") {
 		t.Errorf("activity: %s", activity)
 	}

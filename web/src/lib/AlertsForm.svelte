@@ -12,6 +12,7 @@
 	let diskPercent = $state(start.diskPercent);
 	let certificateDays = $state(start.certificateDays);
 	let readyMinutes = $state(start.readyMinutes);
+	let memoryPercent = $state(start.memoryPercent);
 	let email = $state(start.mail.host !== '');
 	let mail = $state({ ...start.mail });
 	let to = $state(start.mail.to.join(', '));
@@ -31,6 +32,7 @@
 				diskPercent,
 				certificateDays,
 				readyMinutes,
+				memoryPercent,
 				mail: { ...mail, host: email ? mail.host.trim() : '', from: mail.from.trim(), user: mail.user.trim(), to: to.split(/[\s,]+/).filter(Boolean) },
 				password: password === '' ? null : password,
 				webhook: !useWebhook ? '' : webhook.trim() === '' ? null : webhook.trim()
@@ -57,6 +59,11 @@
 	<div>
 		<Label.Root for="ready" class="mb-1 block">A workload has too few ready instances for (minutes)</Label.Root>
 		<input id="ready" type="number" min="1" max="1440" step="1" required bind:value={readyMinutes} class={field} />
+	</div>
+	<div>
+		<Label.Root for="memory" class="mb-1 block">An instance uses more of its memory limit than (percent)</Label.Root>
+		<input id="memory" type="number" min="50" max="99" step="1" required bind:value={memoryPercent} class={field} />
+		<p class="mt-1 text-stone-500 dark:text-stone-400">It ends at {memoryPercent - 5}% or less.</p>
 	</div>
 	<div>
 		<Label.Root for="certificate" class="mb-1 block">The portal's certificate expires within (days)</Label.Root>

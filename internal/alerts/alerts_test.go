@@ -28,6 +28,7 @@ type fakeCluster struct {
 	err       error
 	workloads []sdk.WorkloadSummary
 	instances []sdk.Instance
+	boxes     []sdk.BoxSummary
 }
 
 func (f *fakeCluster) ListNodes(context.Context) ([]sdk.Node, error) { return f.nodes, f.err }
@@ -39,6 +40,8 @@ func (f *fakeCluster) ListWorkloads(context.Context) ([]sdk.WorkloadSummary, err
 func (f *fakeCluster) ListInstances(context.Context) ([]sdk.Instance, error) {
 	return f.instances, f.err
 }
+
+func (f *fakeCluster) ListBoxes(context.Context) ([]sdk.BoxSummary, error) { return f.boxes, f.err }
 
 type lab struct {
 	*Service
@@ -64,9 +67,10 @@ func newLab(t *testing.T) *lab {
 	l.restart()
 	hook := "http://hook.example/x"
 	l.save(Change{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
-		ReadyMinutes: 5,
-		Webhook:      &hook,
-		Mail:         Mail{Host: "mail.example", Port: 587, Security: StartTLS, From: "portal@example.com", To: []string{"ops@example.com"}}})
+		ReadyMinutes:  5,
+		MemoryPercent: 90,
+		Webhook:       &hook,
+		Mail:          Mail{Host: "mail.example", Port: 587, Security: StartTLS, From: "portal@example.com", To: []string{"ops@example.com"}}})
 	l.pass(settle)
 	return l
 }
@@ -196,8 +200,9 @@ func TestOwnLimits(t *testing.T) {
 	l := newLab(t)
 	set, _ := l.Settings(t.Context())
 	l.save(Change{SilentMinutes: 1, DiskPercent: 60, CertificateDays: 60,
-		ReadyMinutes: 5,
-		Mail:         set.Mail})
+		ReadyMinutes:  5,
+		MemoryPercent: 90,
+		Mail:          set.Mail})
 	l.node(time.Minute, 100)
 	l.want("a minute")
 	l.node(time.Minute+time.Second, 100)
@@ -293,8 +298,9 @@ func TestNoChannels(t *testing.T) {
 	l := newLab(t)
 	none := ""
 	l.save(Change{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
-		ReadyMinutes: 5,
-		Webhook:      &none})
+		ReadyMinutes:  5,
+		MemoryPercent: 90,
+		Webhook:       &none})
 	l.node(0, 990)
 	l.want("nobody to tell")
 	if a, _ := l.Active(t.Context()); len(a) != 1 || a[0].Kind != NodeDisk || a[0].Detail != "The disk is 99.0% full; the limit is 85%." {
@@ -302,8 +308,9 @@ func TestNoChannels(t *testing.T) {
 	}
 	hook := "https://hook.example/"
 	l.save(Change{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
-		ReadyMinutes: 5,
-		Webhook:      &hook})
+		ReadyMinutes:  5,
+		MemoryPercent: 90,
+		Webhook:       &hook})
 	l.check()
 	if len(l.sent) != 0 {
 		t.Errorf("an old alert was sent to a new channel: %q", l.sent)
@@ -315,8 +322,9 @@ func TestSettings(t *testing.T) {
 	str := func(s string) *string { return &s }
 	mail := Mail{Host: "mail.example", Port: 587, Security: StartTLS, User: "portal", From: "portal@example.com", To: []string{"ops@example.com"}}
 	good := Change{SilentMinutes: 5, DiskPercent: 85, CertificateDays: 60,
-		ReadyMinutes: 5,
-		Mail:         mail, Password: str("dummy-pw")}
+		ReadyMinutes:  5,
+		MemoryPercent: 90,
+		Mail:          mail, Password: str("dummy-pw")}
 	l.save(good)
 	good.Password = nil
 	l.save(good)
@@ -332,6 +340,8 @@ func TestSettings(t *testing.T) {
 		"61 days":                        func(c *Change) { c.CertificateDays = 61 },
 		"0 minutes of too few":           func(c *Change) { c.ReadyMinutes = 0 },
 		"1441 minutes of too few":        func(c *Change) { c.ReadyMinutes = 1441 },
+		"49 percent of memory":           func(c *Change) { c.MemoryPercent = 49 },
+		"100 percent of memory":          func(c *Change) { c.MemoryPercent = 100 },
 		"file as webhook":                func(c *Change) { c.Webhook = str("file:///etc/passwd") },
 		"webhook without a host":         func(c *Change) { c.Webhook = str("https://") },
 		"port":                           func(c *Change) { c.Mail.Port = 0 },

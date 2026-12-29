@@ -19,10 +19,11 @@ import (
 
 // The kinds of alerts.
 const (
-	NodeSilent    = "node_silent"
-	NodeDisk      = "node_disk"
-	Certificate   = "certificate"
-	WorkloadReady = "workload_ready"
+	NodeSilent     = "node_silent"
+	NodeDisk       = "node_disk"
+	Certificate    = "certificate"
+	WorkloadReady  = "workload_ready"
+	WorkloadMemory = "workload_memory"
 )
 
 const (
@@ -63,6 +64,7 @@ type Message struct {
 type Cluster interface {
 	ListInstances(ctx context.Context) ([]sdk.Instance, error)
 	ListWorkloads(ctx context.Context) ([]sdk.WorkloadSummary, error)
+	ListBoxes(ctx context.Context) ([]sdk.BoxSummary, error)
 	ListNodes(ctx context.Context) ([]sdk.Node, error)
 }
 
@@ -155,6 +157,7 @@ func (s *Service) Check(ctx context.Context) error {
 	if down == nil {
 		maps.Copy(found, nodes(st.nodes, set, now))
 		maps.Copy(found, s.ready(st, set, now))
+		maps.Copy(found, memory(st, set))
 	}
 	for k, f := range found {
 		a, on := going[k]
@@ -186,6 +189,7 @@ type state struct {
 	nodes     []sdk.Node
 	instances []sdk.Instance
 	workloads []sdk.WorkloadSummary
+	boxes     []sdk.BoxSummary
 }
 
 func (s *Service) look(ctx context.Context) (st state, err error) {
@@ -200,6 +204,9 @@ func (s *Service) look(ctx context.Context) (st state, err error) {
 	if st.workloads, err = s.cluster.ListWorkloads(ctx); err != nil {
 		return st, err
 	}
+	if st.boxes, err = s.cluster.ListBoxes(ctx); err != nil {
+		return st, err
+	}
 	return st, nil
 }
 
@@ -210,7 +217,7 @@ func (st state) gone(a Alert) string {
 		if !slices.ContainsFunc(st.nodes, func(n sdk.Node) bool { return n.Name == a.Target }) {
 			return "The node is no longer in the cluster."
 		}
-	case WorkloadReady:
+	case WorkloadReady, WorkloadMemory:
 		if !slices.ContainsFunc(st.workloads, func(w sdk.WorkloadSummary) bool { return w.Box+"/"+w.Name == a.Target }) {
 			return "It no longer exists."
 		}
