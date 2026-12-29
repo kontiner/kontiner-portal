@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -48,6 +49,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	creds := fs.String("credentials", os.Getenv("PORTAL_CREDENTIALS"), "directory with ca.crt, client.crt, and client.key of an operator (PORTAL_CREDENTIALS)")
 	data := fs.String("data", os.Getenv("PORTAL_DATA"), "directory for the portal's database and signing key (PORTAL_DATA)")
 	promURL := fs.String("prometheus", os.Getenv("PORTAL_PROMETHEUS"), "URL of the Prometheus of kt setup monitoring, for usage history (PORTAL_PROMETHEUS); with --in-box the portal finds it by itself, unless this is \"\"")
+	host := fs.String("host", os.Getenv("PORTAL_HOST"), "with --in-box: host name of the Ingress that serves the portal over HTTPS (PORTAL_HOST)")
+	allow := strings.FieldsFunc(os.Getenv("PORTAL_ALLOW_FROM"), func(r rune) bool { return r == ',' || r == ' ' })
+	given := false
+	fs.Func("allow-from", "with --host: `RANGE` of addresses that may use the portal, such as 10.0.0.0/8; repeatable (PORTAL_ALLOW_FROM, with commas)", func(v string) error {
+		if !given {
+			allow, given = nil, true
+		}
+		allow = append(allow, v)
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -55,7 +66,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return errors.New("--data is required")
 	}
 	if fs.NArg() > 0 {
-		return resetPassword(ctx, *data, fs.Args(), stdout)
+		return command(ctx, *data, fs.Args(), stdout)
 	}
 	if *server == "" || *creds == "" {
 		return errors.New("--server and --credentials are required")
@@ -65,6 +76,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 	} else if err := loopback(*listen); err != nil {
+		return err
+	}
+	public, err := publicAccess(*host, allow, *inBox)
+	if err != nil {
 		return err
 	}
 	history, err := usageSource(fs, *promURL, *inBox)
@@ -105,7 +120,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	go history.Find(ctx, 30*time.Second, 5*time.Second)
 	go api.Follow(ctx, client, activity, 2*time.Second)
 	srv := &http.Server{
-		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: activity, History: history}),
+		Handler:           api.New(api.Config{Cluster: client, App: app, Auth: users, Log: activity, History: history, Public: public}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -122,6 +137,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shut)
+}
+
+// publicAccess returns who may open the portal through an Ingress, or nil
+// without one.
+func publicAccess(host string, allow []string, inBox bool) (*api.Public, error) {
+	if host == "" && len(allow) == 0 {
+		return nil, nil
+	}
+	if !inBox || host == "" || len(allow) == 0 {
+		return nil, errors.New("--host and --allow-from need each other and --in-box")
+	}
+	p, err := api.NewPublic(host, allow)
+	if err != nil {
+		return nil, fmt.Errorf("--host and --allow-from: %w", err)
+	}
+	return p, nil
 }
 
 // usageSource returns where the usage history comes from: the address that the
@@ -169,11 +200,29 @@ func open(dir string) (*sql.DB, *auth.Service, error) {
 	return database, users, nil
 }
 
+// command runs what follows the flags. Both work while the portal runs.
+func command(ctx context.Context, dir string, args []string, stdout io.Writer) error {
+	if len(args) != 1 || args[0] != "first-password" {
+		return resetPassword(ctx, dir, args, stdout)
+	}
+	// Only the password, for kt setup portal. The portal does not log it, as
+	// logs are shipped to Loki.
+	password, err := auth.FirstPassword(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("the first password was changed already")
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, password)
+	return nil
+}
+
 // resetPassword is `portal --data DIR reset-password NAME`, for a lost admin
-// password. It works while the portal runs.
+// password.
 func resetPassword(ctx context.Context, dir string, args []string, stdout io.Writer) error {
 	if len(args) != 2 || args[0] != "reset-password" {
-		return errors.New("usage: portal --data DIR reset-password NAME")
+		return errors.New("usage: portal --data DIR first-password | reset-password NAME")
 	}
 	database, users, err := open(dir)
 	if err != nil {

@@ -66,6 +66,7 @@ type Config struct {
 	Auth    *auth.Service
 	Log     audit.Log
 	History *prometheus.Source // of the usage history; can be nil
+	Public  *Public            // nil when only this computer opens the portal
 }
 
 type server struct {
@@ -165,13 +166,12 @@ func New(cfg Config) http.Handler {
 		writeError(w, http.StatusNotFound, "not_found", "no such API route")
 	})
 	mux.Handle("/", webApp(cfg.App))
-	return protect(mux)
+	return protect(cfg.Public, mux)
 }
 
-// protect adds the headers every response needs, and refuses a request whose
-// Host is not this computer, so that a website cannot point its own name at
-// 127.0.0.1 and call the portal through the user's browser.
-func protect(next http.Handler) http.Handler {
+// protect adds the headers every response needs, and refuses a request that
+// Public.admit does not let in.
+func protect(public *Public, next http.Handler) http.Handler {
 	// Refuses changes sent by another website's page. The cookies are also
 	// SameSite=Strict.
 	csrf := http.NewCrossOriginProtection()
@@ -184,8 +184,9 @@ func protect(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
-		if !localHost(r.Host) {
-			writeError(w, http.StatusForbidden, "forbidden", "open the portal at localhost or 127.0.0.1")
+		r, refused := public.admit(r)
+		if refused != "" {
+			writeError(w, http.StatusForbidden, "forbidden", refused)
 			return
 		}
 		next.ServeHTTP(w, r)
