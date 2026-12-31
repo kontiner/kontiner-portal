@@ -42,7 +42,10 @@ func (f fakeCluster) ListInstances(context.Context) ([]sdk.Instance, error) {
 	return f.instances, errors.Join(f.err, f.instancesErr)
 }
 
-func (f fakeCluster) ListCronJobs(context.Context) ([]sdk.CronJob, error)  { return f.cronJobs, f.err }
+func (f fakeCluster) ListCronJobs(context.Context) ([]sdk.CronJob, error) { return f.cronJobs, f.err }
+func (f fakeCluster) ListAutoscalers(context.Context) ([]sdk.Autoscaler, error) {
+	return nil, errors.Join(f.err, sdk.ErrNotFound) // an older master
+}
 func (f fakeCluster) ListServices(context.Context) ([]sdk.Service, error)  { return nil, f.err }
 func (f fakeCluster) ListIngresses(context.Context) ([]sdk.Ingress, error) { return nil, f.err }
 func (f fakeCluster) ListVolumes(context.Context) ([]sdk.Volume, error)    { return nil, f.err }
