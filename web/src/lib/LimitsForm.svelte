@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { Button, Label } from 'bits-ui';
-	import { ApiError, getLimits, getRoom, setLimits, type Limits, type LimitsDetail, type Operation } from '#lib/api.ts';
-	import { changes, formatMost, problem as problemOf, toFields, toLimits, total, warnings, yaml, type Fields } from '#lib/limits.ts';
+	import { ApiError, getLimits, getRoom, setLimits, type Advice, type Limits, type LimitsDetail, type Operation } from '#lib/api.ts';
+	import { changes, formatLimits, formatMost, problem as problemOf, toFields, toLimits, total, warnings, yaml, type Fields } from '#lib/limits.ts';
 	import { follow } from '#lib/operation.ts';
 	import type { Polled } from '#lib/polled.svelte.ts';
 	import RollbackForm from '#lib/RollbackForm.svelte';
 	import { button, field } from '#lib/styles.ts';
 
-	let { box, name, onchange, onclose }: { box: string; name: string; onchange: () => void; onclose: () => void } = $props();
+	let { box, name, advice, onchange, onclose }: { box: string; name: string; advice?: Advice; onchange: () => void; onclose: () => void } = $props();
 
 	/** What the user decides on. */
 	let seen = $state.raw<LimitsDetail>();
@@ -49,6 +49,11 @@
 	const different = $derived(seen && fields ? changes(seen, toLimits(fields)).length > 0 : false);
 
 	const all = $derived(seen && next ? changes(seen, next) : []);
+
+	/** Puts the recommendation in the form. It says nothing about processes. */
+	function fill() {
+		if (advice && fields) fields = { ...toFields(advice), pids: fields.pids };
+	}
 
 	async function look(l: Limits) {
 		room = undefined;
@@ -163,7 +168,11 @@
 		<dl class="[&_dt]:text-stone-500 dark:[&_dt]:text-stone-400">
 			<dt>Most that one instance uses now</dt><dd>{formatMost(seen.used)}</dd>
 			<dt class="mt-1">Peak of one instance in 7 days</dt><dd>{formatMost(seen.peak)}</dd>
+			{#if advice?.change}<dt class="mt-1">Recommended</dt><dd>{formatLimits(advice)}</dd>{/if}
 		</dl>
+		{#if advice?.change}
+			<div><Button.Root type="button" onclick={fill} class={button}>Fill in what is recommended</Button.Root></div>
+		{/if}
 		{#if problem}<p role="alert" class="text-red-700 dark:text-red-400">{problem}</p>{/if}
 		<div class="flex justify-end gap-3">
 			<Button.Root type="button" onclick={onclose} class={button}>Cancel</Button.Root>

@@ -87,6 +87,10 @@ export function warnings(now: LimitsDetail, to: Limits): string[] {
 	return out;
 }
 
+/** What is set: "CPU request 0.12, RAM request 120 MiB, RAM limit 120 MiB". */
+export const formatLimits = (l: Limits) =>
+	rows.filter(([key]) => key !== 'pids' && l[key]).map(([key, name]) => `${name} ${show(key, l[key])}`).join(', ');
+
 function memoryQuantity(bytes: number): string {
 	for (const [size, unit] of [[2 ** 30, 'Gi'], [MiB, 'Mi'], [2 ** 10, 'Ki']] as const) if (bytes % size === 0) return bytes / size + unit;
 	return String(bytes);

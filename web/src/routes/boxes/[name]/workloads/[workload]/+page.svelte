@@ -15,8 +15,10 @@
 	import UsageCell from '#lib/UsageCell.svelte';
 	import UsageHistory from '#lib/UsageHistory.svelte';
 	import { getWorkload } from '#lib/api.ts';
+	import { formatLimits } from '#lib/limits.ts';
 	import { Polled } from '#lib/polled.svelte.ts';
 	import { mayChange, mayReveal, session } from '#lib/session.svelte.ts';
+	import { formatScaling } from '#lib/scaling.ts';
 	import { instanceStatus, workloadStatus } from '#lib/status.ts';
 	import { button } from '#lib/styles.ts';
 	import { formatAgo } from '#lib/time.ts';
@@ -75,6 +77,16 @@
 		<div><dt>Ready</dt><dd>{w.ready}/{w.replicas}</dd></div>
 		<div><dt>CPU cores</dt><dd><UsageCell usage={w.cpu} kind="cpu" /></dd></div>
 		<div><dt>RAM</dt><dd><UsageCell usage={w.memory} kind="memory" /></dd></div>
+		{#if formatScaling(w)}<div><dt>Scaling</dt><dd>{formatScaling(w)}</dd></div>{/if}
+		{#if w.advice}
+			<div>
+				<dt>Recommended for each replica</dt>
+				<dd>
+					{w.advice.change ? formatLimits(w.advice) : 'Keep the current requests and limits'}
+					{#each w.advice.reasons as reason (reason)}<small class="block text-stone-500 dark:text-stone-400">{reason}</small>{/each}
+				</dd>
+			</div>
+		{/if}
 		<div><dt>Image</dt><dd class="break-all">{w.image}</dd></div>
 		{#if w.plugin}<div><dt>Managed by</dt><dd>A plugin, so it is read only here</dd></div>{/if}
 	</dl>
@@ -134,7 +146,7 @@
 		{#key opened}<ImageForm {workload} onclose={() => (imaging = false)} />{/key}
 	</Dialog>
 	<Dialog bind:open={limiting} title="Change the limits of {name}">
-		{#key opened}<LimitsForm {box} {name} onchange={() => workload.load()} onclose={() => (limiting = false)} />{/key}
+		{#key opened}<LimitsForm {box} {name} advice={w.advice} onchange={() => workload.load()} onclose={() => (limiting = false)} />{/key}
 	</Dialog>
 	<Dialog bind:open={deleting} title="Delete this instance?">
 		{#key opened}<DeleteInstanceForm {box} workload={name} id={chosen} onchange={() => workload.load()} onclose={() => (deleting = false)} />{/key}

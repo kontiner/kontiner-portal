@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { LimitsDetail } from './api.ts';
-import { changes, formatMost, problem, toFields, toLimits, total, warnings, yaml } from './limits.ts';
+import { changes, formatLimits, formatMost, problem, toFields, toLimits, total, warnings, yaml } from './limits.ts';
 
 const MiB = 2 ** 20;
 const now: LimitsDetail = {
@@ -65,4 +65,8 @@ it('writes the manifest', () => {
 		'spec:\n  resources:\n    requests:\n      cpu: 1500m\n      memory: 100000000'
 	);
 	expect(yaml({ ...now, memoryRequest: 2 ** 30, memoryLimit: 2 ** 31, cpuLimit: 2000, pids: 64 })).toContain('limits:\n      cpu: 2000m\n      memory: 2Gi\n      pids: 64');
+});
+
+it('says what is recommended', () => {
+	expect(formatLimits({ cpuRequest: 120, cpuLimit: 0, memoryRequest: 120 * MiB, memoryLimit: 120 * MiB, pids: 128 })).toBe('CPU request 0.12, RAM request 120 MiB, RAM limit 120 MiB');
 });
