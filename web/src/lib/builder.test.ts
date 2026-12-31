@@ -119,6 +119,15 @@ it('adds a workload, renames it everywhere, and removes it', () => {
 	expect(model(renameBox(text, m, 'store')).box?.name).toBe('store');
 });
 
+it('follows a renamed workload in its Autoscaler, and writes no scaling key', () => {
+	const scaled = shop + '---\napiVersion: kontiner.io/v1alpha1\nkind: Autoscaler\nmetadata: {name: web}\nspec: {workload: web, minReplicas: 2, maxReplicas: 6}\n';
+	let text = renameWorkload(scaled, model(scaled), model(scaled).workloads[0], 'site');
+	expect(json(text)[3]).toMatchObject({ metadata: { name: 'web' }, spec: { workload: 'site', maxReplicas: 6 } });
+	text = removeWorkload(text, model(text), model(text).workloads[0]);
+	expect(model(text).warnings).toEqual(['Service web is for workload site, which is not here.', 'Autoscaler web is for workload site, which is not here.']);
+	expect(addWorkload('', model(''))).not.toContain('scaling');
+});
+
 it('starts a manifest from nothing', () => {
 	for (const empty of ['', '\n', '# notes\n']) {
 		const text = addWorkload(empty, model(empty));

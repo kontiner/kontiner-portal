@@ -128,7 +128,7 @@ func TestWorkloadForEveryRole(t *testing.T) {
 		`{"id":"a","node":"w1","phase":"Running","ready":true,"stopping":false,"revision":4,"reason":"","ip":"10.9.8.7","cpuCores":0.25,"memoryBytes":67108864,"reportedAt":"2026-12-28T01:02:03Z"},` +
 		`{"id":"b","node":"w2","phase":"Failed","ready":false,"stopping":false,"revision":4,"reason":"exit code 1","reportedAt":"2026-12-28T01:02:03Z"},` +
 		`{"id":"idle","node":"w2","phase":"Running","ready":true,"stopping":true,"revision":4,"reason":"","cpuCores":0,"memoryBytes":0,"reportedAt":"2026-12-28T01:02:03Z"},` +
-		`{"id":"old","node":"w2","phase":"Running","ready":true,"stopping":true,"revision":3,"reason":""}]}`
+		`{"id":"old","node":"w2","phase":"Running","ready":true,"stopping":true,"revision":3,"reason":""}],"scaling":""}`
 	for _, who := range []string{"viewer", "operator", "admin", "shop-viewer", "shop-operator"} {
 		c := p.signIn(who)
 		if got := strings.TrimSpace(p.want(c, "GET", "/api/boxes/shop/workloads/web", "", 200)); got != want {

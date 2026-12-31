@@ -3,6 +3,7 @@
 	import { ApiError, scaleWorkload, type Operation, type WorkloadDetail } from '#lib/api.ts';
 	import { follow } from '#lib/operation.ts';
 	import type { Polled } from '#lib/polled.svelte.ts';
+	import { scalingNote } from '#lib/scaling.ts';
 	import { button, field } from '#lib/styles.ts';
 
 	let { workload, onclose }: { workload: Polled<WorkloadDetail>; onclose: () => void } = $props();
@@ -18,6 +19,7 @@
 	/** The change that was made, and its operation. */
 	let made = $state.raw<{ from: number; to: number; operation: Polled<Operation> }>();
 
+	const note = $derived(scalingNote(seen, replicas));
 	const result = $derived(made?.operation.data);
 	const failed = $derived(result?.done && result.phase !== 'Succeeded');
 
@@ -97,9 +99,7 @@
 			<p class="mt-1 text-stone-500 dark:text-stone-400">Now {seen.replicas}, in revision {seen.revision} of the Box.</p>
 		</div>
 		{#if replicas === 0}<p class="text-amber-700 dark:text-amber-400">With 0 replicas, nothing of this workload runs.</p>{/if}
-		<p class="text-stone-500 dark:text-stone-400">
-			If this workload scales by its CPU use, as most do by default, Kontiner can change the number again.
-		</p>
+		{#if note}<p class="text-stone-500 dark:text-stone-400">{note}</p>{/if}
 		{#if problem}<p role="alert" class="text-red-700 dark:text-red-400">{problem}</p>{/if}
 		<div class="flex justify-end gap-3">
 			<Button.Root type="button" onclick={onclose} class={button}>Cancel</Button.Root>

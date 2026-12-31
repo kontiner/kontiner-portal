@@ -187,6 +187,27 @@ export interface WorkloadDetail extends Workload {
 	plugin: boolean;
 	/** Every instance, also those being stopped. */
 	items: Instance[];
+	/** '' when the master does not say. */
+	scaling: string;
+	/** Left out when the workload has none. */
+	autoscaler?: Autoscaler;
+	/** Left out until the master has measured for a day. */
+	advice?: Advice;
+}
+
+/** Changes the replicas by the CPU use: target and now are parts of the CPU request. */
+export interface Autoscaler {
+	min: number;
+	max: number;
+	target: number;
+	now?: number;
+}
+
+/** What Kontiner recommends for each replica. */
+export interface Advice extends Limits {
+	/** False when the present ones are close enough. */
+	change: boolean;
+	reasons: string[];
 }
 
 export interface Node {

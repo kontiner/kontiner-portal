@@ -33,6 +33,7 @@ type Cluster interface {
 	ListWorkloads(ctx context.Context) ([]sdk.WorkloadSummary, error)
 	ListInstances(ctx context.Context) ([]sdk.Instance, error)
 	ListCronJobs(ctx context.Context) ([]sdk.CronJob, error)
+	ListAutoscalers(ctx context.Context) ([]sdk.Autoscaler, error)
 	ListServices(ctx context.Context) ([]sdk.Service, error)
 	ListIngresses(ctx context.Context) ([]sdk.Ingress, error)
 	ListVolumes(ctx context.Context) ([]sdk.Volume, error)

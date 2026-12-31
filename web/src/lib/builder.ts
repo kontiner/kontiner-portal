@@ -78,11 +78,14 @@ function valueAt(doc: Document, path: Path): Value {
 	return { text: node.value === null ? '' : (node.source ?? String(node.value)), locked: false };
 }
 
+/** The kinds that name a workload. */
+const ofWorkload = new Set<unknown>(['Service', 'Autoscaler']);
+
 /** Reads a manifest for the forms. It says only whether they can show it: the preview checks the rest. */
 export function parse(text: string): Parsed {
 	if (/^(%|\.\.\.(\s|$))/m.test(text)) return { error: 'The forms cannot show YAML with directives or "..." lines. Edit it as text.' };
 	const model: Model = { workloads: [], others: [], warnings: [] };
-	const uses: { service: string; workload: string }[] = [];
+	const uses: { user: string; workload: string }[] = [];
 	const seen = new Set<string>();
 	let line = 1;
 	for (const [part, source] of split(text).entries()) {
@@ -107,13 +110,13 @@ export function parse(text: string): Parsed {
 			model.workloads.push(workload(doc, part, name));
 		} else {
 			model.others.push(`${kind} ${name}`);
-			const target = kind === 'Service' ? doc.getIn(['spec', 'workload']) : undefined;
-			if (typeof target === 'string') uses.push({ service: name, workload: target });
+			const target = ofWorkload.has(kind) ? doc.getIn(['spec', 'workload']) : undefined;
+			if (typeof target === 'string') uses.push({ user: `${kind} ${name}`, workload: target });
 		}
 	}
 	if (!model.box && seen.size) return { error: 'This manifest has no Box.' };
-	for (const { service, workload } of uses) {
-		if (!seen.has(`Workload/${workload}`)) model.warnings.push(`Service ${service} is for workload ${workload}, which is not here.`);
+	for (const { user, workload } of uses) {
+		if (!seen.has(`Workload/${workload}`)) model.warnings.push(`${user} is for workload ${workload}, which is not here.`);
 	}
 	return { model };
 }
@@ -275,7 +278,7 @@ function memberOf(doc: Document, name: string): number {
 	return isSeq(members) ? members.items.findIndex((m) => isMap(m) && m.get('kind') === 'Workload' && m.get('name') === name) : -1;
 }
 
-/** Renames a workload, also where the Box and its Services name it. */
+/** Renames a workload, also where the Box, its Services, and its Autoscaler name it. */
 export function renameWorkload(text: string, model: Model, w: WorkloadForm, name: string): string {
 	let next = set(text, w.part, ['metadata', 'name'], name);
 	for (const [part, source] of split(text).entries()) {
@@ -284,14 +287,14 @@ export function renameWorkload(text: string, model: Model, w: WorkloadForm, name
 		if (part === model.box?.part) {
 			const i = memberOf(doc, w.name);
 			if (i >= 0) next = set(next, part, ['spec', 'members', i, 'name'], name);
-		} else if (doc.get('kind') === 'Service' && doc.getIn(['spec', 'workload']) === w.name) {
+		} else if (ofWorkload.has(doc.get('kind')) && doc.getIn(['spec', 'workload']) === w.name) {
 			next = set(next, part, ['spec', 'workload'], name);
 		}
 	}
 	return next;
 }
 
-/** Adds a workload with a fixed number of replicas: without a mode, Kontiner would scale it. */
+/** Adds a workload with a fixed number of replicas. */
 export function addWorkload(text: string, model: Model): string {
 	const taken = [...model.workloads.map((w) => w.name), ...model.others.filter((o) => o.startsWith('CronJob ')).map((o) => o.slice(8))];
 	const name = free('web', '-', taken);
@@ -308,7 +311,7 @@ export function addWorkload(text: string, model: Model): string {
 	}
 	return (
 		next.trimEnd() +
-		`\n---\napiVersion: ${API}\nkind: Workload\nmetadata:\n  name: ${name}\nspec:\n  image: ""\n  replicas: 1\n  resources:\n    requests:\n      cpu: 100m\n      memory: 128Mi\n  scaling:\n    mode: manual\n`
+		`\n---\napiVersion: ${API}\nkind: Workload\nmetadata:\n  name: ${name}\nspec:\n  image: ""\n  replicas: 1\n  resources:\n    requests:\n      cpu: 100m\n      memory: 128Mi\n`
 	);
 }
 

@@ -254,6 +254,29 @@ type WorkloadDetail struct {
 	Plugin bool `json:"plugin"`
 	// Items has every instance, also those being stopped.
 	Items []Instance `json:"items"`
+	// Scaling is the mode in effect, or "" when the master does not say.
+	Scaling string `json:"scaling"`
+	// Autoscaler is left out when the workload has none.
+	Autoscaler *Autoscaler `json:"autoscaler,omitempty"`
+	// Advice is left out until the master has measured for a day.
+	Advice *Advice `json:"advice,omitempty"`
+}
+
+// Autoscaler is what changes the replicas of a workload by its CPU use.
+type Autoscaler struct {
+	Min    int     `json:"min"`
+	Max    int     `json:"max"`
+	Target float64 `json:"target"` // CPU use to keep, as a part of the request
+	// Now is what was last measured, left out when it is not known.
+	Now *float64 `json:"now,omitempty"`
+}
+
+// Advice is what Kontiner recommends for each replica. Its PIDs are the
+// present ones, as nothing is recommended for them.
+type Advice struct {
+	Limits
+	Change  bool     `json:"change"` // false: the present ones are close enough
+	Reasons []string `json:"reasons"`
 }
 
 // Instance is one row of a workload's instances.
@@ -291,6 +314,29 @@ func (s *server) getWorkload(w http.ResponseWriter, r *http.Request, u auth.User
 	out := WorkloadDetail{Workload: workload(*wl), Box: b.Name, Revision: b.Revision, Plugin: pluginBox(b.Name) || wl.Plugin != "", Items: make([]Instance, 0, len(wl.Instances))}
 	for _, in := range wl.Instances {
 		out.Items = append(out.Items, instance(in))
+	}
+	out.Scaling = wl.ScalingMode
+	// These lists are of every Box.
+	scalers, err := s.Cluster.ListAutoscalers(r.Context())
+	if err != nil && !errors.Is(err, sdk.ErrNotFound) { // an older master has none
+		clusterError(w, r, err)
+		return
+	}
+	for _, a := range scalers {
+		if a.Box == b.Name && a.Workload == wl.Name {
+			out.Autoscaler = &Autoscaler{Min: a.MinReplicas, Max: a.MaxReplicas, Target: a.TargetCPUUtilization, Now: a.CPUUtilization}
+		}
+	}
+	workloads, err := s.Cluster.ListWorkloads(r.Context())
+	if err != nil {
+		clusterError(w, r, err)
+		return
+	}
+	for _, x := range workloads {
+		if a := x.Recommendation; a != nil && x.Box == b.Name && x.Name == wl.Name {
+			out.Advice = &Advice{Limits: Limits{a.Requests.CPUMillis, a.Limits.CPUMillis, a.Requests.MemBytes, a.Limits.MemBytes, wl.PIDs},
+				Change: a.Resize, Reasons: append([]string{}, a.Reasons...)}
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

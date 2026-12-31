@@ -234,6 +234,8 @@ one year and visible only to `admin`.
 - It warns when: the RAM limit is below current usage, no node has room for the
   new size, the workload has volumes and will have downtime, or it autoscales
   (scaling is measured against the CPU request).
+- What Kontiner recommends can be filled in with one button. It is shown on the
+  page of the workload too, once the master has measured for a day.
 - No disk limit: Kontiner cannot enforce one.
 
 ### Secrets and Configs
