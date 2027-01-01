@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo/stacked/white/kontiner-portal-stacked-white.svg">
+    <img src="docs/images/logo/stacked/color/kontiner-portal-stacked-color.svg" alt="Kontiner Portal logo" width="200">
+  </picture>
+</p>
+
 # Kontiner Portal
 
 A web portal for one [Kontiner](https://github.com/savana-id/kontiner) cluster. The design and the build order are in [PLAN.md](PLAN.md).
